@@ -1,0 +1,18 @@
+---
+# kubectl login through Keycloak (playbooks/oidc.yml). These are not secrets:
+# the Keycloak client is public (PKCE) and has no client secret.
+
+# Keycloak realm URL. The masters read <issuer>/.well-known/openid-configuration.
+k3s_oidc_issuer_url: https://keycloak.example.com/realms/example
+# Keycloak client ID. The ID token must have it in "aud".
+k3s_oidc_client_id: kubernetes
+
+# One ClusterRoleBinding per Keycloak group. oidc.yml creates a binding only if
+# no binding with that name exists; it does not change an existing binding.
+k3s_oidc_cluster_role_bindings:
+  - name: oidc-k8s-admins
+    group: k8s-admins
+    cluster_role: cluster-admin
+  - name: oidc-k8s-viewers
+    group: k8s-viewers
+    cluster_role: view

@@ -8,13 +8,16 @@ decisions of DEVSECOPS-74. The steps to run an operation are in
 ## Overview
 
 `k3s-automation-service` is a public repository. It holds the automation, the
-PROD inventory, the non-secret configuration and this documentation. No
+shared configuration and this documentation. The inventories and the
+environment values are in the private repository `k3s-automation-inventory`,
+which holds this repository as a Git submodule at a release tag. No
 credential is in Git.
 
 - The operator runs the automation from their own computer, signed in to
   Infisical with their own account. No CI pipeline is necessary.
 - Ansible creates the cluster (`bootstrap.yml`) and adds workers
-  (`add-worker.yml`).
+  (`add-worker.yml`). `oidc.yml` sets kubectl login through Keycloak on a
+  running cluster.
 - System Upgrade Controller does the K3s version upgrades. Its Plans are in
   `cluster-config`, and Argo CD delivers them.
 - Worker replacement, server replacement and recovery are later work.
@@ -24,7 +27,9 @@ credential is in Git.
 | Component | Responsibility |
 |---|---|
 | Operator | Selects the operation, signs in to Infisical, reads the plan, types `yes` |
-| k3s-automation-service | Playbooks, roles, configuration, documentation |
+| k3s-automation-service | Playbooks, roles, shared configuration, documentation |
+| k3s-automation-inventory (private) | Inventories, environment values, the pinned release of k3s-automation-service |
+| Keycloak | OIDC issuer for kubectl login: the `kubernetes` client and the groups, set up by hand |
 | raulstechtips/k3s-ansible | Fork of `k3s-io/k3s-ansible`: the K3s install roles (`prereq`, `k3s_server`, `k3s_agent`) |
 | Infisical | SSH certificate lease, join tokens, admin kubeconfig, through the operator's permissions |
 | Packer and Terraform | The `k3s-node-template` VM template and the VMs, with the host prerequisites |
@@ -73,7 +78,7 @@ Workers join through the API virtual IP, never through one server address.
 | `K3S_TOKEN` (server token) | Infisical `k3s-ntpo`, `prod`, `/admin/kubernetes` |
 | `K3S_AGENT_TOKEN` (agent token) | the same folder |
 | `KUBECONFIG_ADMIN` (admin kubeconfig, API virtual IP) | the same folder |
-| Node names and DNS names, VIP, pool, versions | public inventory |
+| Node names and DNS names, VIP, pool, versions, OIDC issuer | private inventory (`k3s-automation-inventory`) |
 
 Rules:
 
@@ -180,13 +185,40 @@ then on `server[1:]` (join), so kube-vip can come up between them. The fork is
 pinned by release tag in `requirements.yml`. The fork's Jenkins job
 (`releaseConfigurablePipeline()`) makes its releases.
 
+## kubectl login through Keycloak
+
+`oidc.yml` runs on a running cluster, on its own. `bootstrap.yml` does not run it.
+
+- Each master gets `/etc/rancher/k3s/authentication-config.yaml`
+  (`AuthenticationConfiguration`, JWT authenticator: issuer, client ID as the
+  audience, `preferred_username` and `groups` claims, prefix `oidc:`), and the
+  drop-in `/etc/rancher/k3s/config.yaml.d/50-oidc.yaml` with
+  `kube-apiserver-arg+: authentication-config=...`.
+- A new drop-in file restarts K3s, one master at a time, and the run waits
+  until the API server of that master is ready. The API server reads a
+  changed authentication file without a restart, so a new issuer URL (for
+  example after Keycloak moves to PROD) needs no restart.
+- The playbook creates each ClusterRoleBinding of
+  `k3s_oidc_cluster_role_bindings` only when no binding with that name
+  exists. It never changes an existing binding, so Argo CD can take them over
+  later with the same names.
+- The Keycloak client is public (PKCE) and has no secret. The masters must
+  reach the issuer over HTTPS; preflight checks this from each master.
+- `k3s-uninstall.sh` removes `/etc/rancher/k3s`, so `uninstall.yml` also
+  removes both files.
+- The admin kubeconfig stays the break-glass credential when Keycloak is not
+  available.
+
 ## Configuration layers
 
 | Layer | File | Contents |
 |---|---|---|
-| Shared | `playbooks/group_vars/all.yml` | Connection, Flannel interface, resolver path, taint, fork variables |
-| Environment | `inventories/<env>/group_vars/all.yml` | API virtual IP, MetalLB pool, upstream DNS, versions, Infisical names |
+| Shared | `playbooks/group_vars/all.yml` | Connection, Flannel interface, resolver path, taint, fork variables, OIDC paths, claims and prefix |
+| Environment | `inventories/<env>/group_vars/all/main.yml` | API virtual IP, MetalLB pool, upstream DNS, versions, Infisical names |
+| Environment (OIDC) | `inventories/<env>/group_vars/all/oidc.yml` | Keycloak issuer URL, client ID, ClusterRoleBindings |
 | Nodes | `inventories/<env>/hosts.yml` | Masters (`server`), workers (`agent`), DNS names (Pi-hole records) |
+
+The environment and node layers are in `k3s-automation-inventory`.
 
 A setting is in one layer only. When a name is in both group_vars files, the
 playbook layer wins.

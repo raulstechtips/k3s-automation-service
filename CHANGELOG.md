@@ -9,7 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `playbooks/oidc.yml` and the `oidc` role: kubectl login through Keycloak (OIDC) with the API server `AuthenticationConfiguration`, one master at a time, and the ClusterRoleBindings of the Keycloak groups (created only when missing) ([DEVSECOPS-221](https://raulstechtips.atlassian.net/browse/DEVSECOPS-221))
+- Add `inventories/example` for the lint and syntax checks ([DEVSECOPS-221](https://raulstechtips.atlassian.net/browse/DEVSECOPS-221))
+
 ### Changed
+
+- Move the PROD inventory to the private repository `k3s-automation-inventory`, which runs the playbooks from this repository as a Git submodule at a release tag ([DEVSECOPS-221](https://raulstechtips.atlassian.net/browse/DEVSECOPS-221))
+- Environment values are in `inventories/<env>/group_vars/all/` (`main.yml`, `oidc.yml`) ([DEVSECOPS-221](https://raulstechtips.atlassian.net/browse/DEVSECOPS-221))
 
 ### Fixed
 

@@ -1,0 +1,5 @@
+---
+# Written by k3s-automation-service (playbooks/oidc.yml). "+" adds the argument
+# to the arguments of config.yaml instead of replacing them.
+kube-apiserver-arg+:
+  - authentication-config={{ k3s_oidc_auth_config_path }}

@@ -1,6 +1,6 @@
 ---
 # Shared settings: the same for every environment. An environment sets its own
-# values in inventories/<env>/group_vars/all.yml. A setting is in one of the
+# values in inventories/<env>/group_vars/all/. A setting is in one of the
 # two files, never in both: this file wins when a name is in both.
 
 # Connection to the VMs: the automation account and the leased certificate.
@@ -18,6 +18,14 @@ k3s_resolv_conf_path: /etc/resolv.k3s.conf
 k3s_master_taint: node-role.kubernetes.io/master=true:NoSchedule
 k3s_manifests_dir: /var/lib/rancher/k3s/server/manifests
 k3s_admin_kubeconfig_path: /root/.kube/config
+
+# kubectl login through Keycloak (playbooks/oidc.yml). The prefix keeps OIDC
+# users and groups apart from the built-in names (for example system:...).
+k3s_oidc_auth_config_path: /etc/rancher/k3s/authentication-config.yaml
+k3s_oidc_config_dropin_path: /etc/rancher/k3s/config.yaml.d/50-oidc.yaml
+k3s_oidc_username_claim: preferred_username
+k3s_oidc_groups_claim: groups
+k3s_oidc_prefix: "oidc:"
 
 # Secret names in the environment's Infisical folder.
 k3s_secret_name_token: K3S_TOKEN

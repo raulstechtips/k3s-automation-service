@@ -23,7 +23,7 @@
       - k3s_metallb_version | default('', true) | length > 0
     fail_msg: >-
       Set k3s_api_vip, k3s_metallb_addresses, k3s_upstream_dns, k3s_bootstrap_version,
-      k3s_kube_vip_version and k3s_metallb_version in inventories/<env>/group_vars/all.yml.
+      k3s_kube_vip_version and k3s_metallb_version in inventories/<env>/group_vars/all/main.yml.
     quiet: true
 
 - name: Stop when a node has no address
