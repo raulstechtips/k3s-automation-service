@@ -30,7 +30,7 @@
       - ansible_facts['hostname'] == inventory_hostname
       - preflight_resolved.stdout in ansible_facts['all_ipv4_addresses']
       - k3s_flannel_iface in ansible_facts['interfaces']
-      - preflight_ufw.rc != 0 or 'Status: inactive' in preflight_ufw.stdout
+      - "preflight_ufw.rc != 0 or 'Status: inactive' in preflight_ufw.stdout"
       - ansible_facts['processor_vcpus'] >= (2 if inventory_hostname in groups['server'] else 1)
       - ansible_facts['memtotal_mb'] >= (1900 if inventory_hostname in groups['server'] else 500)
     fail_msg: >-

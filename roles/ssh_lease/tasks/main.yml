@@ -12,34 +12,44 @@
     - "{{ k3s_lease_dir | dirname }}"
     - "{{ k3s_lease_dir }}"
 
+# The API call, not infisical.vault.create_dynamic_secret_lease: an SSH lease
+# must name its principals (config.principals), and the module cannot send them.
 - name: Lease an SSH certificate for the automation account
   no_log: true
-  infisical.vault.create_dynamic_secret_lease:
-    login_data: "{{ infisical_session_login_data }}"
-    project_slug: "{{ infisical_ssh_project_slug }}"
-    env_slug: "{{ infisical_ssh_env }}"
-    path: "{{ infisical_ssh_path }}"
-    dynamic_secret_name: "{{ infisical_ssh_dynamic_secret }}"
-    ttl: "{{ k3s_ssh_lease_ttl_minutes }}m"
+  ansible.builtin.uri:
+    url: "{{ infisical_url }}/api/v1/dynamic-secrets/leases"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ infisical_session_cli.stdout | trim }}"
+    body_format: json
+    body:
+      dynamicSecretName: "{{ infisical_ssh_dynamic_secret }}"
+      projectSlug: "{{ infisical_ssh_project_slug }}"
+      environmentSlug: "{{ infisical_ssh_env }}"
+      path: "{{ infisical_ssh_path }}"
+      ttl: "{{ k3s_ssh_lease_ttl_minutes }}m"
+      config:
+        principals: ["{{ ansible_user }}"]
+    status_code: 200
   register: ssh_lease_result
 
 - name: Write the private key
   no_log: true
   ansible.builtin.copy:
-    content: "{{ ssh_lease_result.data.PRIVATE_KEY | trim }}\n"
+    content: "{{ ssh_lease_result.json.data.PRIVATE_KEY | trim }}\n"
     dest: "{{ k3s_lease_dir }}/id_ed25519"
     mode: "0600"
 
 - name: Write the certificate
   no_log: true
   ansible.builtin.copy:
-    content: "{{ ssh_lease_result.data.SIGNED_KEY | trim }}\n"
+    content: "{{ ssh_lease_result.json.data.SIGNED_KEY | trim }}\n"
     dest: "{{ k3s_lease_dir }}/id_ed25519-cert.pub"
     mode: "0600"
 
 - name: Keep the lease ID and the time to get a new certificate
   ansible.builtin.set_fact:
-    ssh_lease_ids: "{{ (ssh_lease_ids | default([])) + [ssh_lease_result.lease.id] }}"
+    ssh_lease_ids: "{{ (ssh_lease_ids | default([])) + [ssh_lease_result.json.lease.id] }}"
     ssh_lease_renew_after: >-
       {{ (now().timestamp() | int) + ((k3s_ssh_lease_ttl_minutes | int) - (k3s_ssh_lease_renew_minutes | int)) * 60 }}
 

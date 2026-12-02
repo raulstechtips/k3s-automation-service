@@ -15,9 +15,9 @@
 - name: Stop when an environment value is not set
   ansible.builtin.assert:
     that:
-      - k3s_api_vip | default('', true) | ansible.utils.ipv4
+      - k3s_api_vip | default('', true) is ansible.utils.ipv4_address
       - (k3s_metallb_addresses | default([])) | length > 0
-      - k3s_upstream_dns | default('', true) | ansible.utils.ipv4
+      - k3s_upstream_dns | default('', true) is ansible.utils.ipv4_address
       - k3s_bootstrap_version | default('', true) | length > 0
       - k3s_kube_vip_version | default('', true) | length > 0
       - k3s_metallb_version | default('', true) | length > 0
