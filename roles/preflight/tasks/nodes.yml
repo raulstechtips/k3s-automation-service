@@ -7,6 +7,13 @@
   register: preflight_root
   changed_when: false
 
+- name: Resolve the node name on this computer
+  delegate_to: localhost
+  ansible.builtin.command:
+    argv: [python3, -c, "import socket, sys; print(socket.gethostbyname(sys.argv[1]))", "{{ ansible_host }}"]
+  register: preflight_resolved
+  changed_when: false
+
 - name: Read the ufw status
   become: true
   ansible.builtin.command: ufw status
@@ -21,14 +28,15 @@
       - ansible_facts['distribution'] == 'Ubuntu'
       - ansible_facts['distribution_version'] is version('24.04', '>=')
       - ansible_facts['hostname'] == inventory_hostname
-      - ansible_host in ansible_facts['all_ipv4_addresses']
+      - preflight_resolved.stdout in ansible_facts['all_ipv4_addresses']
       - k3s_flannel_iface in ansible_facts['interfaces']
       - preflight_ufw.rc != 0 or 'Status: inactive' in preflight_ufw.stdout
       - ansible_facts['processor_vcpus'] >= (2 if inventory_hostname in groups['server'] else 1)
       - ansible_facts['memtotal_mb'] >= (1900 if inventory_hostname in groups['server'] else 500)
     fail_msg: >-
       {{ inventory_hostname }} is not ready for K3s. Required: sudo for automation, Ubuntu 24.04
-      or later, hostname {{ inventory_hostname }}, address {{ ansible_host }} on the VM, interface
+      or later, hostname {{ inventory_hostname }}, {{ ansible_host }} resolving to an address of the VM (found
+      {{ preflight_resolved.stdout }}), interface
       {{ k3s_flannel_iface }}, ufw inactive, and the minimum CPU and memory. Found: sudo uid
       {{ preflight_root.stdout }}, {{ ansible_facts['distribution'] }}
       {{ ansible_facts['distribution_version'] }}, hostname {{ ansible_facts['hostname'] }},

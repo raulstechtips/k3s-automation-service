@@ -8,6 +8,7 @@ the steps in the given order.
 | Item | Required state |
 |---|---|
 | VMs | Built from the `k3s-node-template` Packer template and applied with Terraform. Each VM has its hostname, its static address and `ufw` inactive. |
+| DNS | Each `ansible_host` in `inventories/prod/hosts.yml` (for example `prod-k3s-master-1.raulstechtips.dev`) has a Pi-hole record to the VM address. |
 | Network | Your computer can reach each VM on TCP 22. |
 | Infisical CLI | Installed. You signed in with `infisical login --domain https://infisical.dev.raulstechtips.dev`. |
 | Infisical access | You can lease `vm-automation-prod` (`git-hub-ci-cd-sbs8`, `prod`, `/ssh`), and read and write `/admin/kubernetes` in `k3s-ntpo` (`prod`). |
@@ -59,7 +60,7 @@ Each value must be set. Preflight stops on an empty value and names it.
 4. Preflight runs. It changes nothing:
    - it checks the output settings and the values,
    - it reads the cluster secrets folder in Infisical and leases an SSH certificate,
-   - it connects to the 6 VMs and checks sudo, Ubuntu 24.04, the hostname, the address, `eth0`, `ufw`, CPU and memory,
+   - it connects to the 6 VMs and checks sudo, Ubuntu 24.04, the hostname, that the DNS name resolves to an address of the VM, `eth0`, `ufw`, CPU and memory,
    - it stops if the first master already holds a K3s datastore.
 5. Read the plan. It shows the nodes, the versions, the API virtual IP, the
    MetalLB pool and the Infisical secrets that it creates or uses.
@@ -90,7 +91,8 @@ recovery of a partly created cluster is a manual procedure.
 ## 5. Add a worker
 
 1. Add the new VM to the `agent` group in `inventories/prod/hosts.yml`, with its
-   `ansible_host`, and merge that change.
+   `ansible_host` (its DNS name), and merge that change. Add the Pi-hole
+   record of the name first.
 2. Run:
 
    ```

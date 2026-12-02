@@ -73,7 +73,7 @@ Workers join through the API virtual IP, never through one server address.
 | `K3S_TOKEN` (server token) | Infisical `k3s-ntpo`, `prod`, `/admin/kubernetes` |
 | `K3S_AGENT_TOKEN` (agent token) | the same folder |
 | `KUBECONFIG_ADMIN` (admin kubeconfig, API virtual IP) | the same folder |
-| Node names, addresses, VIP, pool, versions | public inventory |
+| Node names and DNS names, VIP, pool, versions | public inventory |
 
 Rules:
 
@@ -178,7 +178,7 @@ pinned by release tag in `requirements.yml`. The fork's Jenkins job
 |---|---|---|
 | Shared | `playbooks/group_vars/all.yml` | Connection, Flannel interface, resolver path, taint, fork variables |
 | Environment | `inventories/<env>/group_vars/all.yml` | API virtual IP, MetalLB pool, upstream DNS, versions, Infisical names |
-| Nodes | `inventories/<env>/hosts.yml` | Masters (`server`), workers (`agent`), addresses |
+| Nodes | `inventories/<env>/hosts.yml` | Masters (`server`), workers (`agent`), DNS names (Pi-hole records) |
 
 A setting is in one layer only. When a name is in both group_vars files, the
 playbook layer wins.
