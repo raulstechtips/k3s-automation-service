@@ -1,0 +1,18 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Add `playbooks/bootstrap.yml`: create a PROD K3s cluster from 3 server VMs and 3 worker VMs, with preflight (output, value and node readiness checks, plan, yes/no), the Infisical session of the operator, a 30-minute SSH certificate lease with renewal and cleanup, the join tokens and the admin kubeconfig in Infisical, kube-vip, MetalLB and the completion checks ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
+- Add `playbooks/add-worker.yml`: join one prepared worker VM with the K3s version of the masters ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
+- Add the PROD inventory and values: API virtual IP, MetalLB pool, DNS names of the nodes ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
+- Add `docs/RUNBOOK.md` and `docs/K3S-AUTOMATION-GUIDE.md` ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
+- Manage the Python environment and packages with `uv` (`pyproject.toml`, `uv.lock`) ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
+- Release this repository with the Jenkins `releaseConfigurablePipeline()` (`Jenkinsfile`) ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
+- Add the lint workflow: yamllint, ansible-lint and a syntax check on each pull request ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))

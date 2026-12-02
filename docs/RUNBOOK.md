@@ -23,12 +23,12 @@ the steps in the given order.
    cd k3s-automation-service
    ```
 
-2. Make a Python virtual environment and install the packages:
+2. Install [uv](https://docs.astral.sh/uv/). Then make the Python environment
+   (`.venv`) from `uv.lock` and activate it:
 
    ```
-   python3 -m venv .venv
+   uv sync --locked
    . .venv/bin/activate
-   pip install -r requirements.txt
    ```
 
 3. Install the Ansible collections into `./collections`:
@@ -37,7 +37,7 @@ the steps in the given order.
    ansible-galaxy collection install -r requirements.yml -p ./collections --force
    ```
 
-Result: `ansible --version` shows the venv path, and `./collections` holds
+Result: `ansible --version` shows the `.venv` path, and `./collections` holds
 `k3s/orchestration` and `infisical/vault`.
 
 ## 3. Check the values
@@ -47,7 +47,7 @@ Each value must be set. Preflight stops on an empty value and names it.
 
 ## 4. Bootstrap a new cluster
 
-1. Activate the venv: `. .venv/bin/activate`.
+1. Update and activate the environment: `uv sync --locked`, then `. .venv/bin/activate`.
 2. Make sure that your Infisical session is valid: `infisical login` if it expired.
 3. Run the playbook. **Do not add `-v` or `--diff`, and do not set
    `ANSIBLE_LOG_PATH`**: the playbook stops if you do, because the output could

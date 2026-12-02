@@ -19,14 +19,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v6
 
       - name: Install the tools
         run: |
-          pip install -r requirements.txt ansible-lint yamllint
-          ansible-galaxy collection install -r requirements.yml -p ./collections
+          uv sync --locked
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/ansible-galaxy collection install -r requirements.yml -p ./collections
 
       - name: yamllint
         run: yamllint .

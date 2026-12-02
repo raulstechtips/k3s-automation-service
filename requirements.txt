@@ -1,3 +1,0 @@
-ansible-core>=2.18,<2.21
-infisicalsdk>=1.0.17
-netaddr>=1.3

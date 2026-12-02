@@ -19,7 +19,9 @@ K3s upgrades are not done here: System Upgrade Controller does them from
 
 ```
 ansible.cfg                  collections and roles paths, SSH settings, lease_cleanup callback
-requirements.txt             Python packages for the venv (ansible-core, infisicalsdk, netaddr)
+pyproject.toml, uv.lock      Python packages, managed with uv (ansible-core, infisicalsdk, netaddr; dev: ansible-lint, yamllint)
+Jenkinsfile                  release with releaseConfigurablePipeline() (tag X.Y.Z from CHANGELOG.md)
+CHANGELOG.md                 changes per release (Keep a Changelog)
 requirements.yml             Ansible collections: the k3s-ansible fork (pinned), infisical.vault
 callback_plugins/
   lease_cleanup.py           deletes the leased SSH key and certificate at the end of every run
@@ -61,3 +63,9 @@ operator's computer.
 
 `.github/workflows/lint.yml` runs yamllint, ansible-lint and a syntax check on
 each pull request. It connects to no node.
+
+## Release
+
+Add each change to `## [Unreleased]` in `CHANGELOG.md`. To release, run the
+Jenkins job of `main` with `RELEASE_VERSION` (`X.Y.Z`). It moves the
+unreleased changes to that version and pushes the tag.
