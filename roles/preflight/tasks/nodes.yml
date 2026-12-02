@@ -46,11 +46,13 @@
     quiet: true
 
 - name: Read whether K3s is installed
+  become: true
   ansible.builtin.stat:
     path: /usr/local/bin/k3s
   register: preflight_k3s_binary
 
 - name: Read whether this node holds a K3s server datastore
+  become: true
   ansible.builtin.stat:
     path: /var/lib/rancher/k3s/server/db
   register: preflight_k3s_db

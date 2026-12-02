@@ -34,6 +34,8 @@
   hosts: "server:{{ k3s_new_worker | default('') }}"
   gather_facts: true
   any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
   tasks:
     - name: Check that each node is ready
       ansible.builtin.include_role:
@@ -91,6 +93,8 @@
   hosts: "{{ k3s_new_worker | default('no_worker_given') }}"
   gather_facts: false
   any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
   vars:
     k3s_version: "{{ hostvars['localhost'].add_worker_version }}"
     token: "{{ hostvars['localhost'].infisical_session_cluster_secrets[k3s_secret_name_token] }}"

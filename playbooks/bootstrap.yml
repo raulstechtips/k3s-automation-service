@@ -17,19 +17,25 @@
   hosts: k3s_cluster
   gather_facts: true
   any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
   tasks:
     - name: Check that each node is ready for K3s
       ansible.builtin.include_role:
         name: preflight
         tasks_from: nodes.yml
 
-    - name: Stop when the first master already holds a cluster
+    # A datastore with K3S_TOKEN in Infisical is a bootstrap of this automation
+    # that stopped early: the run continues and skips what is already done.
+    - name: Stop when the first master holds a cluster that this automation did not create
       when: inventory_hostname == groups['server'][0]
       ansible.builtin.assert:
-        that: not preflight_k3s_db.stat.exists
+        that: >-
+          not preflight_k3s_db.stat.exists
+          or k3s_secret_name_token in hostvars['localhost'].infisical_session_cluster_secrets
         fail_msg: >-
-          {{ inventory_hostname }} already holds a K3s datastore. bootstrap.yml only creates a new
-          cluster. To add a worker, use add-worker.yml.
+          {{ inventory_hostname }} holds a K3s datastore, but {{ k3s_secret_name_token }} is not in
+          Infisical. bootstrap.yml cannot continue a cluster that it did not create.
         quiet: true
 
 - name: Plan and confirmation
@@ -71,6 +77,8 @@
   hosts: k3s_cluster
   gather_facts: false
   any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
   roles:
     - role: resolver
     - role: k3s.orchestration.prereq
@@ -90,6 +98,8 @@
   hosts: server[0]
   gather_facts: false
   any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
   vars:
     k3s_version: "{{ k3s_bootstrap_version }}"
     token: "{{ hostvars['localhost'].cluster_secrets_tokens[k3s_secret_name_token] }}"
@@ -123,6 +133,8 @@
   gather_facts: false
   serial: 1
   any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
   vars:
     k3s_version: "{{ k3s_bootstrap_version }}"
     token: "{{ hostvars['localhost'].cluster_secrets_tokens[k3s_secret_name_token] }}"
@@ -162,6 +174,8 @@
   hosts: agent
   gather_facts: false
   any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
   vars:
     k3s_version: "{{ k3s_bootstrap_version }}"
     token: "{{ hostvars['localhost'].cluster_secrets_tokens[k3s_secret_name_token] }}"
@@ -184,6 +198,8 @@
   hosts: server[0]
   gather_facts: false
   any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
   roles:
     - role: metallb
 
@@ -191,6 +207,8 @@
   hosts: server
   gather_facts: false
   any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
   roles:
     - role: admin_kubeconfig
 
@@ -198,6 +216,8 @@
   hosts: server[0]
   gather_facts: false
   any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
   tasks:
     - name: Read the admin kubeconfig for Infisical
       ansible.builtin.include_role:
