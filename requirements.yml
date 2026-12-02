@@ -3,7 +3,7 @@ collections:
   # HomeLab fork of k3s-io/k3s-ansible (k3s.orchestration). Pin a release tag.
   - name: https://github.com/raulstechtips/k3s-ansible.git
     type: git
-    version: main
+    version: 1.0.0
   - name: infisical.vault
     version: 1.2.3
   - name: community.general
