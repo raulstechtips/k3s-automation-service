@@ -205,7 +205,8 @@ kubelogin command.
      --exec-command=kubectl \
      --exec-arg=oidc-login --exec-arg=get-token \
      --exec-arg=--oidc-issuer-url=<k3s_oidc_issuer_url> \
-     --exec-arg=--oidc-client-id=<k3s_oidc_client_id>
+     --exec-arg=--oidc-client-id=<k3s_oidc_client_id> \
+     --exec-interactive-mode=IfAvailable
    kubectl config set-context <env>-k3s --cluster=<env>-k3s --user=<env>-k3s-oidc
    ```
 

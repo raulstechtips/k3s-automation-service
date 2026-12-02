@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `docs/RUNBOOK.md` section 7.3: add `--exec-interactive-mode=IfAvailable` to `kubectl config set-credentials`. Without it, kubectl stops with "interactiveMode must be specified ... to use exec authentication plugin"
+
 ## [1.1.0] - 2026-12-02
 
 ### Added
