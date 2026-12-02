@@ -12,9 +12,9 @@ k3s_upstream_dns: "10.29.0.3"
 
 # Versions for a new bootstrap. After bootstrap, the System Upgrade Controller
 # Plan in cluster-config sets the K3s version.
-k3s_bootstrap_version: ""
-k3s_kube_vip_version: ""
-k3s_metallb_version: ""
+k3s_bootstrap_version: "v1.37.2+k3s1"
+k3s_kube_vip_version: "v1.3.2"
+k3s_metallb_version: "v0.16.2"
 
 # Infisical. These are names and IDs, not credentials.
 infisical_url: https://infisical.dev.raulstechtips.dev
