@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [1.0.0] - 2026-12-02
+
+### Added
+
 - Add `playbooks/bootstrap.yml`: create a PROD K3s cluster from 3 server VMs and 3 worker VMs, with preflight (output, value and node readiness checks, plan, yes/no), the Infisical session of the operator, a 30-minute SSH certificate lease with renewal and cleanup, the join tokens and the admin kubeconfig in Infisical, kube-vip, MetalLB and the completion checks ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
 - Add `playbooks/add-worker.yml`: join one prepared worker VM with the K3s version of the masters ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
 - Add `playbooks/uninstall.yml`: remove K3s and the bootstrap files and settings from all nodes, remove the API virtual IP from the masters, and delete the cluster secrets in Infisical (the folder stays) ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
@@ -18,3 +26,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Manage the Python environment and packages with `uv` (`pyproject.toml`, `uv.lock`) ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
 - Release this repository with the Jenkins `releaseConfigurablePipeline()` (`Jenkinsfile`) ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
 - Add the lint workflow: yamllint, ansible-lint and a syntax check on each pull request ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
+
+[Unreleased]: https://github.com/raulstechtips/k3s-automation-service/compare/1.0.0...HEAD
+[1.0.0]: https://github.com/raulstechtips/k3s-automation-service/releases/tag/1.0.0
