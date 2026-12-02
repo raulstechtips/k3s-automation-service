@@ -25,17 +25,13 @@
         name: preflight
         tasks_from: nodes.yml
 
-    # A datastore with K3S_TOKEN in Infisical is a bootstrap of this automation
-    # that stopped early: the run continues and skips what is already done.
-    - name: Stop when the first master holds a cluster that this automation did not create
+    - name: Stop when the first master already holds a cluster
       when: inventory_hostname == groups['server'][0]
       ansible.builtin.assert:
-        that: >-
-          not preflight_k3s_db.stat.exists
-          or k3s_secret_name_token in hostvars['localhost'].infisical_session_cluster_secrets
+        that: not preflight_k3s_db.stat.exists
         fail_msg: >-
-          {{ inventory_hostname }} holds a K3s datastore, but {{ k3s_secret_name_token }} is not in
-          Infisical. bootstrap.yml cannot continue a cluster that it did not create.
+          {{ inventory_hostname }} already holds a K3s datastore. bootstrap.yml only creates a new
+          cluster. To add a worker, use add-worker.yml.
         quiet: true
 
 - name: Plan and confirmation
