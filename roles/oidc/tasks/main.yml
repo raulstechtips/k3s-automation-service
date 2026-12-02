@@ -1,0 +1,66 @@
+---
+# Runs on one master at a time (serial: 1), with become. A change of the
+# authentication file alone needs no restart: the API server reads it again.
+# A change of the drop-in file restarts K3s on this master.
+- name: Write the authentication configuration
+  ansible.builtin.template:
+    src: authentication-config.yaml.j2
+    dest: "{{ k3s_oidc_auth_config_path }}"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Make the K3s drop-in folder
+  ansible.builtin.file:
+    path: "{{ k3s_oidc_config_dropin_path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Write the K3s drop-in file with the API server argument
+  ansible.builtin.template:
+    src: oidc-config.yaml.j2
+    dest: "{{ k3s_oidc_config_dropin_path }}"
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Restart K3s on this master
+
+- name: Restart K3s now if the drop-in file changed
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait until the API server of this master is ready
+  ansible.builtin.command:
+    argv: [k3s, kubectl, get, --raw, /readyz]
+  register: oidc_readyz
+  until: oidc_readyz.stdout == 'ok'
+  retries: 30
+  delay: 10
+  changed_when: false
+  failed_when: false
+
+- name: Stop when the API server of this master is not ready
+  ansible.builtin.assert:
+    that: oidc_readyz.stdout == 'ok'
+    fail_msg: >-
+      The API server on {{ inventory_hostname }} is not ready after the change. Read
+      "journalctl -u k3s" on the master: a wrong value in {{ k3s_oidc_auth_config_path }}
+      stops the API server.
+    quiet: true
+
+- name: Wait until this master is Ready
+  ansible.builtin.command:
+    argv:
+      - k3s
+      - kubectl
+      - get
+      - node
+      - "{{ inventory_hostname }}"
+      - -o
+      - jsonpath={.status.conditions[?(@.type=="Ready")].status}
+  register: oidc_node_ready
+  until: oidc_node_ready.stdout == 'True'
+  retries: 30
+  delay: 10
+  changed_when: false

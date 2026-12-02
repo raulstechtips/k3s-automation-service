@@ -36,5 +36,5 @@ jobs:
       - name: Syntax check
         run: |
           for P in playbooks/*.yml; do
-            ansible-playbook --syntax-check -i inventories/prod "$P"
+            ansible-playbook --syntax-check -i inventories/example "$P"
           done

@@ -1,0 +1,175 @@
+---
+# kubectl login through Keycloak (OIDC) on a running cluster, and the
+# ClusterRoleBindings for the Keycloak groups. Run it on its own; bootstrap.yml
+# does not run it.
+#   ansible-playbook -i inventories/<env> playbooks/oidc.yml
+# See docs/RUNBOOK.md.
+
+- name: Preflight on this computer
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Stop when an OIDC value is not set
+      ansible.builtin.assert:
+        that:
+          - k3s_oidc_issuer_url | default('', true) is match('https://')
+          - k3s_oidc_client_id | default('', true) | length > 0
+          - (k3s_oidc_cluster_role_bindings | default([])) | length > 0
+        fail_msg: >-
+          Set k3s_oidc_issuer_url (https://...), k3s_oidc_client_id and
+          k3s_oidc_cluster_role_bindings in inventories/<env>/group_vars/all/oidc.yml.
+        quiet: true
+
+    - name: Check the output settings and the values, open Infisical and lease the SSH certificate
+      ansible.builtin.include_role:
+        name: preflight
+        tasks_from: local.yml
+
+- name: Preflight on the masters
+  hosts: server
+  gather_facts: true
+  any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
+  tasks:
+    - name: Check each master
+      ansible.builtin.include_role:
+        name: preflight
+        tasks_from: nodes.yml
+
+    - name: Stop when K3s is not installed
+      ansible.builtin.assert:
+        that: preflight_k3s_binary.stat.exists
+        fail_msg: K3s is not installed on {{ inventory_hostname }}. oidc.yml changes a running cluster; run bootstrap.yml first.
+        quiet: true
+
+    - name: Read the Keycloak issuer from this master
+      ansible.builtin.uri:
+        url: "{{ k3s_oidc_issuer_url }}/.well-known/openid-configuration"
+        return_content: true
+      register: oidc_discovery
+      failed_when: false
+
+    - name: Stop when this master cannot read the issuer
+      ansible.builtin.assert:
+        that:
+          - oidc_discovery.status | default(0) == 200
+          - (oidc_discovery.json | default({})).issuer | default('') == k3s_oidc_issuer_url
+        fail_msg: >-
+          {{ inventory_hostname }} cannot read {{ k3s_oidc_issuer_url }}/.well-known/openid-configuration
+          (status {{ oidc_discovery.status | default('none') }}, issuer
+          "{{ (oidc_discovery.json | default({})).issuer | default('') }}"). The API server needs this URL to
+          check the tokens: check DNS, the firewall and the realm name.
+        quiet: true
+
+    - name: Read whether the drop-in file is there
+      become: true
+      ansible.builtin.stat:
+        path: "{{ k3s_oidc_config_dropin_path }}"
+      register: oidc_dropin_stat
+
+    - name: Read the ClusterRoleBindings
+      when: inventory_hostname == groups['server'][0]
+      become: true
+      ansible.builtin.command:
+        argv: [k3s, kubectl, get, clusterrolebindings, -o, "jsonpath={.items[*].metadata.name}"]
+      register: oidc_existing_bindings
+      changed_when: false
+
+- name: Plan and confirmation
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Find the bindings to create
+      ansible.builtin.set_fact:
+        oidc_new_bindings: >-
+          {{ k3s_oidc_cluster_role_bindings
+          | rejectattr('name', 'in', hostvars[groups['server'][0]].oidc_existing_bindings.stdout.split())
+          | list }}
+        oidc_restart_masters: >-
+          {{ groups['server'] | map('extract', hostvars) | rejectattr('oidc_dropin_stat.stat.exists')
+          | map(attribute='inventory_hostname') | list }}
+
+    - name: Build the plan
+      ansible.builtin.set_fact:
+        preflight_plan:
+          - "Operation: kubectl login through Keycloak in {{ k3s_environment }} (repository {{ lookup('ansible.builtin.pipe', 'git rev-parse --short HEAD') }})"
+          - "Issuer: {{ k3s_oidc_issuer_url }}; client ID: {{ k3s_oidc_client_id }}"
+          - >-
+            Users: claim {{ k3s_oidc_username_claim }}, groups: claim {{ k3s_oidc_groups_claim }},
+            both with the prefix "{{ k3s_oidc_prefix }}"
+          - "All masters: write {{ k3s_oidc_auth_config_path }} and {{ k3s_oidc_config_dropin_path }}"
+          - >-
+            Restart K3s, one master at a time:
+            {{ oidc_restart_masters | join(', ') or 'none (the drop-in file is there; the API server reads the changed file without a restart)' }}
+          - >-
+            ClusterRoleBindings to CREATE:
+            {{ oidc_new_bindings | map(attribute='name') | join(', ') or 'none' }}
+          - >-
+            ClusterRoleBindings that exist and stay as they are:
+            {{ k3s_oidc_cluster_role_bindings | rejectattr('name', 'in', oidc_new_bindings | map(attribute='name'))
+            | map(attribute='name') | join(', ') or 'none' }}
+
+    - name: Show the plan and ask
+      ansible.builtin.include_role:
+        name: preflight
+        tasks_from: confirm.yml
+
+    - name: Renew the SSH certificate if needed
+      ansible.builtin.include_role:
+        name: ssh_lease
+        tasks_from: renew.yml
+
+- name: Configure the API servers, one master at a time
+  hosts: server
+  gather_facts: false
+  serial: 1
+  become: true
+  any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
+  roles:
+    - role: oidc
+
+- name: Create the ClusterRoleBindings
+  hosts: server[0]
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
+  tasks:
+    - name: Create each missing ClusterRoleBinding
+      ansible.builtin.command:
+        argv:
+          - k3s
+          - kubectl
+          - create
+          - clusterrolebinding
+          - "{{ item.name }}"
+          - --clusterrole={{ item.cluster_role }}
+          - --group={{ k3s_oidc_prefix }}{{ item.group }}
+      loop: "{{ hostvars['localhost'].oidc_new_bindings }}"
+      loop_control:
+        label: "{{ item.name }}"
+      changed_when: true
+
+- name: Report
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Delete the SSH certificate leases in Infisical
+      ansible.builtin.include_role:
+        name: ssh_lease
+        tasks_from: release.yml
+
+    - name: Report
+      ansible.builtin.debug:
+        msg:
+          - "kubectl login through Keycloak is set in {{ k3s_environment }} (repository {{ lookup('ansible.builtin.pipe', 'git rev-parse --short HEAD') }})."
+          - "Issuer: {{ k3s_oidc_issuer_url }}; client ID: {{ k3s_oidc_client_id }}"
+          - "Created: {{ oidc_new_bindings | map(attribute='name') | join(', ') or 'no ClusterRoleBinding' }}"
+          - "Next: the kubectl setup on your computer in docs/RUNBOOK.md."

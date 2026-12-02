@@ -1,0 +1,30 @@
+---
+# Example environment values (documentation addresses). Preflight stops when a
+# value below is empty.
+k3s_environment: example
+
+# Kubernetes API virtual IP (kube-vip, ARP). It must be in the node subnet and
+# not be used by a node, the MetalLB pool or DHCP.
+k3s_api_vip: "192.0.2.10"
+# MetalLB Layer 2 address pool.
+k3s_metallb_addresses: ["192.0.2.100-192.0.2.110"]
+# Upstream DNS server for /etc/resolv.k3s.conf.
+k3s_upstream_dns: "192.0.2.53"
+
+# Versions for a new bootstrap. After bootstrap, the System Upgrade Controller
+# Plan in cluster-config sets the K3s version.
+k3s_bootstrap_version: "v1.37.2+k3s1"
+k3s_kube_vip_version: "v1.3.2"
+k3s_metallb_version: "v0.16.2"
+
+# Infisical. These are names and IDs, not credentials.
+infisical_url: https://infisical.example.com
+# SSH certificate for the automation account.
+infisical_ssh_project_slug: example-project
+infisical_ssh_env: example
+infisical_ssh_path: /ssh
+infisical_ssh_dynamic_secret: vm-automation-example
+# Cluster secrets: the join tokens and the admin kubeconfig.
+infisical_cluster_project_id: 00000000-0000-0000-0000-000000000000
+infisical_cluster_env: example
+infisical_cluster_path: /admin/kubernetes

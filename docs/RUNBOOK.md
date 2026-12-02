@@ -3,11 +3,16 @@
 This runbook tells you how to run the K3s operations from your computer. Do
 the steps in the given order.
 
+You run every command in a clone of the private repository
+`k3s-automation-inventory`. It holds the inventories and this repository as
+the submodule `k3s-automation-service`, at a release tag.
+
 ## 1. Prerequisites
 
 | Item | Required state |
 |---|---|
 | VMs | Built from the `k3s-node-template` Packer template and applied with Terraform. Each VM has its hostname, its static address and `ufw` inactive. |
+| Access | You can clone the private repository `raulstechtips/k3s-automation-inventory`. |
 | DNS | Each `ansible_host` in `inventories/prod/hosts.yml` (for example `prod-k3s-master-1.raulstechtips.dev`) has a Pi-hole record to the VM address. |
 | Network | Your computer can reach each VM on TCP 22. |
 | Infisical CLI | Installed. You signed in with `infisical login --domain https://infisical.dev.raulstechtips.dev`. |
@@ -16,34 +21,39 @@ the steps in the given order.
 
 ## 2. Prepare the repository (one time, and after each change of the requirements files)
 
-1. Clone the repository and go into it:
+1. Clone the inventory repository with its submodule and go into it:
 
    ```
-   git clone https://github.com/raulstechtips/k3s-automation-service.git
-   cd k3s-automation-service
+   git clone --recurse-submodules git@github.com:raulstechtips/k3s-automation-inventory.git
+   cd k3s-automation-inventory
    ```
+
+   In an existing clone, after a pull: `git submodule update --init`.
 
 2. Install [uv](https://docs.astral.sh/uv/). Then make the Python environment
-   (`.venv`) from `uv.lock` and activate it:
+   (`k3s-automation-service/.venv`) from the submodule's `uv.lock` and
+   activate it:
 
    ```
-   uv sync --locked
-   . .venv/bin/activate
+   uv sync --locked --project k3s-automation-service
+   . k3s-automation-service/.venv/bin/activate
    ```
 
 3. Install the Ansible collections into `./collections`:
 
    ```
-   ansible-galaxy collection install -r requirements.yml -p ./collections --force
+   ansible-galaxy collection install -r k3s-automation-service/requirements.yml -p ./collections --force
    ```
 
-Result: `ansible --version` shows the `.venv` path, and `./collections` holds
-`k3s/orchestration` and `infisical/vault`.
+Result: `ansible --version` shows the `k3s-automation-service/.venv` path and
+the config file `k3s-automation-inventory/ansible.cfg`, and `./collections`
+holds `k3s/orchestration` and `infisical/vault`.
 
 ## 3. Check the values
 
-Open `inventories/prod/group_vars/all.yml` and `inventories/prod/hosts.yml`.
-Each value must be set. Preflight stops on an empty value and names it.
+Open `inventories/prod/hosts.yml` and the files in
+`inventories/prod/group_vars/all/`. Each value must be set. Preflight stops on
+an empty value and names it.
 
 ## 4. Bootstrap a new cluster
 
@@ -54,7 +64,7 @@ Each value must be set. Preflight stops on an empty value and names it.
    show secrets.
 
    ```
-   ansible-playbook -i inventories/prod playbooks/bootstrap.yml
+   ansible-playbook -i inventories/prod k3s-automation-service/playbooks/bootstrap.yml
    ```
 
 4. Preflight runs. It changes nothing:
@@ -91,12 +101,12 @@ again. If the first master already holds a datastore, the run stops: run
 ## 5. Add a worker
 
 1. Add the new VM to the `agent` group in `inventories/prod/hosts.yml`, with its
-   `ansible_host` (its DNS name), and merge that change. Add the Pi-hole
-   record of the name first.
+   `ansible_host` (its DNS name) in `k3s-automation-inventory`, and merge that
+   change. Add the Pi-hole record of the name first.
 2. Run:
 
    ```
-   ansible-playbook -i inventories/prod playbooks/add-worker.yml -e k3s_new_worker=<name>
+   ansible-playbook -i inventories/prod k3s-automation-service/playbooks/add-worker.yml -e k3s_new_worker=<name>
    ```
 
 3. Preflight checks the new VM and the masters, and reads the K3s version of
@@ -113,7 +123,7 @@ after a bootstrap that stopped with an error.
 1. Run (the same output rules as for the bootstrap):
 
    ```
-   ansible-playbook -i inventories/prod playbooks/uninstall.yml
+   ansible-playbook -i inventories/prod k3s-automation-service/playbooks/uninstall.yml
    ```
 
 2. Preflight connects to the 6 VMs. It changes nothing.
@@ -132,7 +142,78 @@ forwarding on until the next reboot. A node where K3s is not installed is
 skipped. If a node fails, the secrets in Infisical are not deleted: fix the
 cause and run the playbook again.
 
-## 7. Use the admin kubeconfig
+## 7. kubectl login through Keycloak
+
+### 7.1 Keycloak (by hand, one time per realm)
+
+1. In the realm of `k3s_oidc_issuer_url`, create the client `kubernetes`:
+   OpenID Connect, "Client authentication" off (public), "Standard flow" on,
+   PKCE method `S256`, valid redirect URIs `http://localhost:8000` and
+   `http://localhost:18000` (the kubelogin defaults).
+2. On the client's dedicated scope, add the mapper "Group Membership": token
+   claim name `groups`, "Full group path" off, "Add to ID token" on.
+3. Create the groups of `k3s_oidc_cluster_role_bindings` (`k8s-admins`,
+   `k8s-viewers`) and add the users.
+
+### 7.2 Configure the cluster
+
+1. Set `k3s_oidc_issuer_url`, `k3s_oidc_client_id` and
+   `k3s_oidc_cluster_role_bindings` in
+   `inventories/prod/group_vars/all/oidc.yml`.
+2. Run (the same output rules as for the bootstrap):
+
+   ```
+   ansible-playbook -i inventories/prod k3s-automation-service/playbooks/oidc.yml
+   ```
+
+3. Preflight connects to the masters. It changes nothing. It stops if K3s is
+   not installed, or if a master cannot read
+   `<issuer>/.well-known/openid-configuration` (DNS, firewall or realm name).
+4. Read the plan. It shows the issuer, the masters where K3s restarts, and the
+   ClusterRoleBindings that it creates. Type `yes` to continue.
+5. The playbook then, one master at a time, writes
+   `/etc/rancher/k3s/authentication-config.yaml` and
+   `/etc/rancher/k3s/config.yaml.d/50-oidc.yaml`, restarts K3s if the drop-in
+   file is new, and waits until the API server and the node are ready. Then it
+   creates the missing ClusterRoleBindings. It does not change a binding that
+   exists.
+6. Result: the last task prints "kubectl login through Keycloak is set in prod".
+
+To change the issuer later (for example when Keycloak moves to PROD), change
+`k3s_oidc_issuer_url` and run the playbook again. The API server reads the
+changed file without a restart.
+
+### 7.3 Set up kubectl on your computer (one time)
+
+This kubeconfig holds no secret: the API address, the cluster CA and the
+kubelogin command.
+
+1. Install kubelogin: `brew install kubelogin` (or `kubectl krew install oidc-login`).
+2. Get the cluster CA. K3s serves it without login on `/cacerts`:
+
+   ```
+   curl -sk https://<k3s_api_vip>:6443/cacerts -o ~/.kube/<env>-k3s-ca.crt
+   ```
+
+3. Add the cluster, the user and the context:
+
+   ```
+   kubectl config set-cluster <env>-k3s --server=https://<k3s_api_vip>:6443 \
+     --certificate-authority=$HOME/.kube/<env>-k3s-ca.crt --embed-certs
+   kubectl config set-credentials <env>-k3s-oidc \
+     --exec-api-version=client.authentication.k8s.io/v1 \
+     --exec-command=kubectl \
+     --exec-arg=oidc-login --exec-arg=get-token \
+     --exec-arg=--oidc-issuer-url=<k3s_oidc_issuer_url> \
+     --exec-arg=--oidc-client-id=<k3s_oidc_client_id>
+   kubectl config set-context <env>-k3s --cluster=<env>-k3s --user=<env>-k3s-oidc
+   ```
+
+4. Run `kubectl --context <env>-k3s auth whoami`. The browser opens the
+   Keycloak login. Result: the username is `oidc:<your Keycloak username>` and
+   the groups include `oidc:k8s-admins` or `oidc:k8s-viewers`.
+
+## 8. Use the admin kubeconfig
 
 The admin kubeconfig is a break-glass credential. Get it only when you need it,
 and do not keep it on disk:
@@ -144,7 +225,7 @@ KUBECONFIG=<(infisical secrets get KUBECONFIG_ADMIN --projectId <k3s-ntpo projec
 You can also run `kubectl` as root on a master (`sudo kubectl get nodes`), which
 uses `/root/.kube/config`.
 
-## 8. After bootstrap: GitOps handoff
+## 9. After bootstrap: GitOps handoff
 
 1. Install Argo CD with Helm (ingress disabled).
 2. Argo CD takes over its own release from `cluster-config`.

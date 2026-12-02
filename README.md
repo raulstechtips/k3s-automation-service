@@ -4,11 +4,17 @@ Ansible automation that creates and extends the HomeLab K3s clusters. The
 operator runs it from their own computer, with their own Infisical login. No
 CI pipeline runs it.
 
+The real inventories are in the private repository
+`k3s-automation-inventory`. It holds this repository as a Git submodule,
+pinned to a release tag, and the operator runs the playbooks from there.
+`inventories/example` here is only for the lint and syntax checks.
+
 | Operation | Playbook |
 |---|---|
 | Create a new cluster from 3 prepared server VMs and 3 worker VMs | `playbooks/bootstrap.yml` |
 | Join one prepared worker VM to the cluster | `playbooks/add-worker.yml` |
 | Remove K3s from all nodes and delete the cluster secrets in Infisical | `playbooks/uninstall.yml` |
+| Set kubectl login through Keycloak (OIDC) and create the ClusterRoleBindings of the Keycloak groups | `playbooks/oidc.yml` |
 
 K3s upgrades are not done here: System Upgrade Controller does them from
 `cluster-config` through Argo CD.
@@ -27,13 +33,16 @@ requirements.yml             Ansible collections: the k3s-ansible fork (pinned),
 callback_plugins/
   lease_cleanup.py           deletes the leased SSH key and certificate at the end of every run
 inventories/
-  prod/hosts.yml             PROD masters ("server") and workers ("agent")
-  prod/group_vars/all.yml    PROD values: API virtual IP, MetalLB pool, DNS, versions, Infisical
+  example/                   example values for the lint and syntax checks (real inventories: k3s-automation-inventory)
+    hosts.yml                masters ("server") and workers ("agent")
+    group_vars/all/main.yml  API virtual IP, MetalLB pool, DNS, versions, Infisical
+    group_vars/all/oidc.yml  Keycloak issuer, client ID, ClusterRoleBindings
 playbooks/
   group_vars/all.yml         shared settings: connection, networking, taint, resolver path
   bootstrap.yml
   add-worker.yml
   uninstall.yml
+  oidc.yml
 roles/
   preflight/                 output checks, value checks, node readiness, plan and yes/no
   infisical_session/         Infisical login with the operator's CLI session
@@ -44,11 +53,13 @@ roles/
   metallb/                   MetalLB (plain manifest), address pool, Layer 2 advertisement
   admin_kubeconfig/          /root/.kube/config with the API virtual IP on each master
   cluster_checks/            read-only completion checks
+  oidc/                      API server authentication configuration (Keycloak), one master at a time
 docs/
 ```
 
 A setting is either shared (`playbooks/group_vars/all.yml`) or for one
-environment (`inventories/<env>/group_vars/all.yml`), never both.
+environment (`inventories/<env>/group_vars/all/` in k3s-automation-inventory),
+never both.
 
 ## Secrets
 
