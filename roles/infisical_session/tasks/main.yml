@@ -1,0 +1,65 @@
+---
+# Runs on localhost. Uses the operator's own Infisical login (`infisical login`).
+- name: Read the session token of the Infisical CLI
+  no_log: true
+  ansible.builtin.command:
+    argv: [infisical, user, get, token, --domain, "{{ infisical_url }}", --plain]
+  register: infisical_session_cli
+  changed_when: false
+  failed_when: false
+
+- name: Stop when the Infisical CLI has no session
+  ansible.builtin.assert:
+    that:
+      - infisical_session_cli.rc == 0
+      - infisical_session_cli.stdout | trim | length > 0
+    fail_msg: "No Infisical session. Run: infisical login --domain {{ infisical_url }}"
+    quiet: true
+
+- name: Log in to Infisical with the session token
+  no_log: true
+  infisical.vault.login:
+    url: "{{ infisical_url }}"
+    auth_method: token_auth
+    token: "{{ infisical_session_cli.stdout | trim }}"
+  register: infisical_session_login
+
+- name: Keep the login data for this run
+  no_log: true
+  ansible.builtin.set_fact:
+    infisical_session_login_data: "{{ infisical_session_login.login_data }}"
+
+- name: Read the cluster secrets
+  no_log: true
+  infisical.vault.read_secrets:
+    login_data: "{{ infisical_session_login_data }}"
+    project_id: "{{ infisical_cluster_project_id }}"
+    env_slug: "{{ infisical_cluster_env }}"
+    path: "{{ infisical_cluster_path }}"
+    as_dict: true
+  register: infisical_session_secrets
+  failed_when: false
+
+- name: Stop when the cluster secrets folder cannot be read
+  ansible.builtin.assert:
+    that: infisical_session_secrets is not failed
+    fail_msg: >-
+      Cannot read {{ infisical_cluster_path }} in environment {{ infisical_cluster_env }} of the
+      Infisical project {{ infisical_cluster_project_id }}. The session can be expired (run
+      infisical login again), or your account has no access to the folder.
+    quiet: true
+
+- name: Keep the cluster secrets for this run
+  no_log: true
+  ansible.builtin.set_fact:
+    infisical_session_cluster_secrets: "{{ infisical_session_secrets.secrets }}"
+
+- name: Show which cluster secrets exist (names only)
+  ansible.builtin.debug:
+    msg: >-
+      {{ infisical_cluster_path }}: {{ k3s_secret_name_token }}
+      {{ 'exists' if k3s_secret_name_token in infisical_session_cluster_secrets else 'does not exist' }},
+      {{ k3s_secret_name_agent_token }}
+      {{ 'exists' if k3s_secret_name_agent_token in infisical_session_cluster_secrets else 'does not exist' }},
+      {{ k3s_secret_name_kubeconfig }}
+      {{ 'exists' if k3s_secret_name_kubeconfig in infisical_session_cluster_secrets else 'does not exist' }}.

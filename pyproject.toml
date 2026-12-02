@@ -1,0 +1,20 @@
+[project]
+name = "k3s-automation-service"
+version = "0.0.0"
+description = "Ansible automation that creates and extends the HomeLab K3s clusters"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "ansible-core>=2.18,<2.21",
+    "infisicalsdk>=1.0.17",
+    "netaddr>=1.3",
+]
+
+[dependency-groups]
+dev = [
+    "ansible-lint",
+    "yamllint",
+]
+
+[tool.uv]
+package = false

@@ -1,0 +1,16 @@
+---
+# Runs on the first master. The kubeconfig goes into a localhost fact for
+# cluster_secrets/kubeconfig.yml, never into a file on the operator's computer.
+- name: Read the admin kubeconfig
+  become: true
+  no_log: true
+  ansible.builtin.slurp:
+    src: "{{ k3s_admin_kubeconfig_path }}"
+  register: admin_kubeconfig_file
+
+- name: Hand the kubeconfig to localhost
+  no_log: true
+  delegate_to: localhost
+  delegate_facts: true
+  ansible.builtin.set_fact:
+    admin_kubeconfig_content: "{{ admin_kubeconfig_file.content | b64decode }}"

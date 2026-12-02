@@ -1,0 +1,5 @@
+/collections/
+/.ansible/
+/.venv/
+*.retry
+__pycache__/

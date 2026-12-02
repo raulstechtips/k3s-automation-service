@@ -1,0 +1,11 @@
+---
+- name: Write the K3s resolver file
+  become: true
+  ansible.builtin.copy:
+    dest: "{{ k3s_resolv_conf_path }}"
+    content: |
+      nameserver {{ k3s_upstream_dns }}
+      options edns0 trust-ad
+    owner: root
+    group: root
+    mode: "0644"

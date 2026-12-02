@@ -1,0 +1,29 @@
+---
+# PROD values. Preflight stops when a value below is empty.
+k3s_environment: prod
+
+# Kubernetes API virtual IP (kube-vip, ARP). It must be in the node subnet and
+# not be used by a node, the MetalLB pool or DHCP.
+k3s_api_vip: "10.10.16.10"
+# MetalLB Layer 2 address pool, for example ["192.0.2.100-192.0.2.110"].
+k3s_metallb_addresses: ["10.10.18.1-10.10.18.254"]
+# Upstream DNS server for /etc/resolv.k3s.conf.
+k3s_upstream_dns: "10.29.0.3"
+
+# Versions for a new bootstrap. After bootstrap, the System Upgrade Controller
+# Plan in cluster-config sets the K3s version.
+k3s_bootstrap_version: "v1.37.2+k3s1"
+k3s_kube_vip_version: "v1.3.2"
+k3s_metallb_version: "v0.16.2"
+
+# Infisical. These are names and IDs, not credentials.
+infisical_url: https://infisical.dev.raulstechtips.dev
+# SSH certificate for the automation account.
+infisical_ssh_project_slug: git-hub-ci-cd-sbs8
+infisical_ssh_env: prod
+infisical_ssh_path: /ssh
+infisical_ssh_dynamic_secret: vm-automation-prod
+# Cluster secrets: the join tokens and the admin kubeconfig (project k3s-ntpo).
+infisical_cluster_project_id: a86484a5-93d4-4443-a85f-105e822d5973
+infisical_cluster_env: prod
+infisical_cluster_path: /admin/kubernetes
