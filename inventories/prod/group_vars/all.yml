@@ -7,7 +7,7 @@ k3s_environment: prod
 k3s_api_vip: "10.10.16.10"
 # MetalLB Layer 2 address pool, for example ["192.0.2.100-192.0.2.110"].
 k3s_metallb_addresses: ["10.10.18.1-10.10.18.254"]
-# Upstream DNS server for /etc/resolv.k8s.conf.
+# Upstream DNS server for /etc/resolv.k3s.conf.
 k3s_upstream_dns: "10.29.0.3"
 
 # Versions for a new bootstrap. After bootstrap, the System Upgrade Controller

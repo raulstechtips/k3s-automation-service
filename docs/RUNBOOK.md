@@ -67,7 +67,7 @@ Each value must be set. Preflight stops on an empty value and names it.
 6. Type `yes` to continue. Any other answer stops the run, and nothing changes.
 7. The playbook then:
    1. creates the missing join tokens in Infisical,
-   2. writes `/etc/resolv.k8s.conf` and the K3s prerequisites on all nodes,
+   2. writes `/etc/resolv.k3s.conf` and the K3s prerequisites on all nodes,
    3. writes the kube-vip manifests and starts K3s on the first master, then waits for the API on the virtual IP,
    4. joins master 2 and master 3 one at a time, each until it is Ready,
    5. joins the 3 workers,

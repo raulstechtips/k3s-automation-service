@@ -61,7 +61,7 @@ resolver file, which the automation writes.
 | LoadBalancer services | MetalLB, Layer 2 |
 | Built-in ServiceLB and Traefik | Disabled |
 | Master taint | `node-role.kubernetes.io/master=true:NoSchedule` |
-| Resolver | `/etc/resolv.k8s.conf`, K3s `resolv-conf` |
+| Resolver | `/etc/resolv.k3s.conf`, K3s `resolv-conf` |
 
 Workers join through the API virtual IP, never through one server address.
 
@@ -120,7 +120,7 @@ Check the output settings and the values
 |---|---|---|
 | 1. Preflight and confirmation | Values, Infisical, certificate, node checks, plan, `yes` | The operator confirmed |
 | 2. Tokens | Missing join tokens are created in Infisical | Both tokens exist |
-| 3. Node preparation | `/etc/resolv.k8s.conf`, the fork's `prereq` role | All nodes prepared |
+| 3. Node preparation | `/etc/resolv.k3s.conf`, the fork's `prereq` role | All nodes prepared |
 | 4. First master | kube-vip manifests in the K3s manifests folder, then K3s with `cluster-init` | The API answers on the virtual IP |
 | 5. Other masters | Join through the virtual IP, one at a time | Each master is Ready |
 | 6. Workers | K3s agent with the agent token, through the virtual IP | Workers joined |

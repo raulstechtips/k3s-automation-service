@@ -37,7 +37,7 @@ roles/
   infisical_session/         Infisical login with the operator's CLI session
   ssh_lease/                 SSH certificate lease, renewal at stage boundaries, release
   cluster_secrets/           join tokens and admin kubeconfig in Infisical
-  resolver/                  /etc/resolv.k8s.conf
+  resolver/                  /etc/resolv.k3s.conf
   kube_vip/                  API virtual IP manifests on the first master
   metallb/                   MetalLB (plain manifest), address pool, Layer 2 advertisement
   admin_kubeconfig/          /root/.kube/config with the API virtual IP on each master
