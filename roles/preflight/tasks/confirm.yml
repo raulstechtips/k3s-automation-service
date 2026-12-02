@@ -1,0 +1,17 @@
+---
+# Runs on localhost. preflight_plan is the list of lines that the playbook
+# builds. Only the answer "yes" continues.
+- name: Show the plan
+  ansible.builtin.debug:
+    msg: "{{ preflight_plan }}"
+
+- name: Ask whether to continue
+  ansible.builtin.pause:
+    prompt: "Type yes to make these changes. Any other answer stops the run"
+  register: preflight_answer
+
+- name: Stop unless the answer is yes
+  ansible.builtin.assert:
+    that: preflight_answer.user_input | trim == 'yes'
+    fail_msg: Stopped by the operator. Nothing was changed.
+    quiet: true

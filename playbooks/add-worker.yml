@@ -1,0 +1,138 @@
+---
+# Join a prepared worker VM to the existing cluster.
+#   ansible-playbook -i inventories/<env> playbooks/add-worker.yml -e k3s_new_worker=<inventory name>
+# The worker must be in the "agent" group of the inventory. It gets the K3s
+# version that the masters run. See docs/RUNBOOK.md.
+
+- name: Preflight on this computer
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Check the worker name
+      ansible.builtin.assert:
+        that: k3s_new_worker | default('') in groups['agent']
+        fail_msg: Give the new worker with -e k3s_new_worker=<name>. The name must be in the "agent" group.
+        quiet: true
+
+    - name: Check the output settings and the values, open Infisical and lease the SSH certificate
+      ansible.builtin.include_role:
+        name: preflight
+        tasks_from: local.yml
+
+    - name: Stop when the join tokens are not in Infisical
+      ansible.builtin.assert:
+        that:
+          - k3s_secret_name_token in infisical_session_cluster_secrets
+          - k3s_secret_name_agent_token in infisical_session_cluster_secrets
+        fail_msg: >-
+          {{ k3s_secret_name_token }} or {{ k3s_secret_name_agent_token }} is not in
+          {{ infisical_cluster_path }}. A worker can only join a cluster that bootstrap.yml created.
+        quiet: true
+
+- name: Preflight on the masters and the new worker
+  hosts: "server:{{ k3s_new_worker | default('') }}"
+  gather_facts: true
+  any_errors_fatal: true
+  tasks:
+    - name: Check that each node is ready
+      ansible.builtin.include_role:
+        name: preflight
+        tasks_from: nodes.yml
+
+    - name: Read the K3s version of each master
+      when: inventory_hostname in groups['server']
+      ansible.builtin.command: k3s --version
+      register: add_worker_master_version
+      changed_when: false
+
+    - name: Stop when K3s is already on the new worker
+      when: inventory_hostname == k3s_new_worker
+      ansible.builtin.assert:
+        that: not preflight_k3s_binary.stat.exists
+        fail_msg: K3s is already installed on {{ inventory_hostname }}.
+        quiet: true
+
+- name: Plan and confirmation
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Read the versions that the masters report
+      ansible.builtin.set_fact:
+        add_worker_versions: >-
+          {{ groups['server'] | map('extract', hostvars, ['add_worker_master_version', 'stdout_lines', 0])
+          | map('regex_replace', '^k3s version (\S+).*$', '\1') | unique | list }}
+
+    - name: Stop when the masters report different versions
+      ansible.builtin.assert:
+        that: add_worker_versions | length == 1
+        fail_msg: >-
+          The masters report different K3s versions ({{ add_worker_versions | join(', ') }}). An
+          upgrade is in progress. Add the worker after the upgrade.
+        quiet: true
+
+    - name: Build the plan
+      ansible.builtin.set_fact:
+        add_worker_version: "{{ add_worker_versions | first }}"
+        preflight_plan:
+          - "Operation: add a worker in {{ k3s_environment }} (repository {{ lookup('ansible.builtin.pipe', 'git rev-parse --short HEAD') }})"
+          - "New worker: {{ k3s_new_worker }}"
+          - "K3s version (from the masters): {{ add_worker_versions | first }}"
+          - "Joins through the API virtual IP {{ k3s_api_vip }} with {{ k3s_secret_name_agent_token }} from Infisical"
+          - "The existing nodes do not change."
+
+    - name: Show the plan and ask
+      ansible.builtin.include_role:
+        name: preflight
+        tasks_from: confirm.yml
+
+- name: Join the worker
+  hosts: "{{ k3s_new_worker | default('no_worker_given') }}"
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    k3s_version: "{{ hostvars['localhost'].add_worker_version }}"
+    token: "{{ hostvars['localhost'].infisical_session_cluster_secrets[k3s_secret_name_token] }}"
+    agent_token: "{{ hostvars['localhost'].infisical_session_cluster_secrets[k3s_secret_name_agent_token] }}"
+  roles:
+    - role: resolver
+    - role: k3s.orchestration.prereq
+      become: true
+    - role: k3s.orchestration.k3s_agent
+      become: true
+
+- name: Check the new worker
+  hosts: server[0]
+  gather_facts: false
+  tasks:
+    - name: Wait until the new worker is Ready
+      become: true
+      ansible.builtin.command:
+        argv:
+          - k3s
+          - kubectl
+          - get
+          - node
+          - "{{ k3s_new_worker }}"
+          - -o
+          - jsonpath={.status.conditions[?(@.type=="Ready")].status}
+      register: add_worker_ready
+      until: add_worker_ready.stdout == 'True'
+      retries: 30
+      delay: 10
+      changed_when: false
+
+- name: Report
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Delete the SSH certificate leases in Infisical
+      ansible.builtin.include_role:
+        name: ssh_lease
+        tasks_from: release.yml
+
+    - name: Report
+      ansible.builtin.debug:
+        msg: "{{ k3s_new_worker }} joined {{ k3s_environment }} with K3s {{ add_worker_version }} and is Ready."

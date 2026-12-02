@@ -1,2 +1,63 @@
 # k3s-automation-service
-K3AS
+
+Ansible automation that creates and extends the HomeLab K3s clusters. The
+operator runs it from their own computer, with their own Infisical login. No
+CI pipeline runs it.
+
+| Operation | Playbook |
+|---|---|
+| Create a new cluster from 3 prepared server VMs and 3 worker VMs | `playbooks/bootstrap.yml` |
+| Join one prepared worker VM to the cluster | `playbooks/add-worker.yml` |
+
+K3s upgrades are not done here: System Upgrade Controller does them from
+`cluster-config` through Argo CD.
+
+- How to run an operation: [docs/RUNBOOK.md](docs/RUNBOOK.md)
+- Design and boundaries: [docs/K3S-AUTOMATION-GUIDE.md](docs/K3S-AUTOMATION-GUIDE.md)
+
+## Layout
+
+```
+ansible.cfg                  collections and roles paths, SSH settings, lease_cleanup callback
+requirements.txt             Python packages for the venv (ansible-core, infisicalsdk, netaddr)
+requirements.yml             Ansible collections: the k3s-ansible fork (pinned), infisical.vault
+callback_plugins/
+  lease_cleanup.py           deletes the leased SSH key and certificate at the end of every run
+inventories/
+  prod/hosts.yml             PROD masters ("server") and workers ("agent")
+  prod/group_vars/all.yml    PROD values: API virtual IP, MetalLB pool, DNS, versions, Infisical
+playbooks/
+  group_vars/all.yml         shared settings: connection, networking, taint, resolver path
+  bootstrap.yml
+  add-worker.yml
+roles/
+  preflight/                 output checks, value checks, node readiness, plan and yes/no
+  infisical_session/         Infisical login with the operator's CLI session
+  ssh_lease/                 SSH certificate lease, renewal at stage boundaries, release
+  cluster_secrets/           join tokens and admin kubeconfig in Infisical
+  resolver/                  /etc/resolv.k8s.conf
+  kube_vip/                  API virtual IP manifests on the first master
+  metallb/                   MetalLB (plain manifest), address pool, Layer 2 advertisement
+  admin_kubeconfig/          /root/.kube/config with the API virtual IP on each master
+  cluster_checks/            read-only completion checks
+docs/
+```
+
+A setting is either shared (`playbooks/group_vars/all.yml`) or for one
+environment (`inventories/<env>/group_vars/all.yml`), never both.
+
+## Secrets
+
+No secret is in this repository. The operator's Infisical session gives:
+
+- the SSH certificate for the `automation` account (a 30-minute lease),
+- the join tokens and the admin kubeconfig (`k3s-ntpo`, `prod`, `/admin/kubernetes`).
+
+Every task that touches a secret has `no_log: true`. The playbooks stop when
+`-v`, `--diff` or a log path is set. The admin kubeconfig never goes to the
+operator's computer.
+
+## Checks
+
+`.github/workflows/lint.yml` runs yamllint, ansible-lint and a syntax check on
+each pull request. It connects to no node.

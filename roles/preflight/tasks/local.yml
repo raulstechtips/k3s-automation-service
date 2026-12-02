@@ -1,0 +1,42 @@
+---
+# Runs on localhost first. Output that can show a secret stops the run here,
+# before any secret is read.
+- name: Stop when the output can show secrets
+  ansible.builtin.assert:
+    that:
+      - (ansible_verbosity | int) == 0
+      - not (ansible_diff_mode | default(false) | bool)
+      - not (lookup('ansible.builtin.config', 'DEFAULT_LOG_PATH') | default('', true))
+    fail_msg: >-
+      Run without -v, without --diff and without ANSIBLE_LOG_PATH (or log_path). These can
+      write tokens, keys or the kubeconfig to the terminal or to a file.
+    quiet: true
+
+- name: Stop when an environment value is not set
+  ansible.builtin.assert:
+    that:
+      - k3s_api_vip | default('', true) | ansible.utils.ipv4
+      - (k3s_metallb_addresses | default([])) | length > 0
+      - k3s_upstream_dns | default('', true) | ansible.utils.ipv4
+      - k3s_bootstrap_version | default('', true) | length > 0
+      - k3s_kube_vip_version | default('', true) | length > 0
+      - k3s_metallb_version | default('', true) | length > 0
+    fail_msg: >-
+      Set k3s_api_vip, k3s_metallb_addresses, k3s_upstream_dns, k3s_bootstrap_version,
+      k3s_kube_vip_version and k3s_metallb_version in inventories/<env>/group_vars/all.yml.
+    quiet: true
+
+- name: Stop when a node has no address
+  ansible.builtin.assert:
+    that: hostvars[item].ansible_host | default('', true) | length > 0
+    fail_msg: Set ansible_host for {{ item }} in inventories/<env>/hosts.yml.
+    quiet: true
+  loop: "{{ groups['k3s_cluster'] }}"
+
+- name: Open the Infisical session
+  ansible.builtin.include_role:
+    name: infisical_session
+
+- name: Lease the SSH certificate
+  ansible.builtin.include_role:
+    name: ssh_lease

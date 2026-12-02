@@ -1,0 +1,246 @@
+---
+# Create a new K3s cluster from prepared VMs.
+#   ansible-playbook -i inventories/<env> playbooks/bootstrap.yml
+# The first host in "server" initializes the cluster. See docs/RUNBOOK.md.
+
+- name: Preflight on this computer
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Check the output settings and the values, open Infisical and lease the SSH certificate
+      ansible.builtin.include_role:
+        name: preflight
+        tasks_from: local.yml
+
+- name: Preflight on the nodes
+  hosts: k3s_cluster
+  gather_facts: true
+  any_errors_fatal: true
+  tasks:
+    - name: Check that each node is ready for K3s
+      ansible.builtin.include_role:
+        name: preflight
+        tasks_from: nodes.yml
+
+    - name: Stop when the first master already holds a cluster
+      when: inventory_hostname == groups['server'][0]
+      ansible.builtin.assert:
+        that: not preflight_k3s_db.stat.exists
+        fail_msg: >-
+          {{ inventory_hostname }} already holds a K3s datastore. bootstrap.yml only creates a new
+          cluster. To add a worker, use add-worker.yml.
+        quiet: true
+
+- name: Plan and confirmation
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Build the plan
+      ansible.builtin.set_fact:
+        preflight_plan:
+          - "Operation: bootstrap a new cluster in {{ k3s_environment }} (repository {{ lookup('ansible.builtin.pipe', 'git rev-parse --short HEAD') }})"
+          - "First master (initializes the cluster): {{ groups['server'][0] }}"
+          - "Other masters, joined one at a time: {{ groups['server'][1:] | join(', ') }}"
+          - "Workers: {{ groups['agent'] | join(', ') }}"
+          - "K3s {{ k3s_bootstrap_version }}, kube-vip {{ k3s_kube_vip_version }}, MetalLB {{ k3s_metallb_version }}"
+          - "API virtual IP: {{ k3s_api_vip }}; MetalLB pool: {{ k3s_metallb_addresses | join(', ') }}; DNS for K3s: {{ k3s_upstream_dns }}"
+          - >-
+            Nodes with K3s already installed:
+            {{ groups['k3s_cluster'] | map('extract', hostvars) | selectattr('preflight_k3s_binary.stat.exists')
+            | map(attribute='inventory_hostname') | join(', ') or 'none' }}
+          - >-
+            Infisical {{ infisical_cluster_path }} ({{ infisical_cluster_env }}):
+            {{ 'use' if k3s_secret_name_token in infisical_session_cluster_secrets else 'CREATE' }} {{ k3s_secret_name_token }},
+            {{ 'use' if k3s_secret_name_agent_token in infisical_session_cluster_secrets else 'CREATE' }} {{ k3s_secret_name_agent_token }},
+            {{ 'UPDATE' if k3s_secret_name_kubeconfig in infisical_session_cluster_secrets else 'CREATE' }} {{ k3s_secret_name_kubeconfig }}
+          - "Each master gets {{ k3s_admin_kubeconfig_path }} (API virtual IP). This computer gets no kubeconfig."
+
+    - name: Show the plan and ask
+      ansible.builtin.include_role:
+        name: preflight
+        tasks_from: confirm.yml
+
+    - name: Create the missing join tokens in Infisical
+      ansible.builtin.include_role:
+        name: cluster_secrets
+        tasks_from: tokens.yml
+
+- name: Prepare the nodes
+  hosts: k3s_cluster
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - role: resolver
+    - role: k3s.orchestration.prereq
+      become: true
+
+- name: Stage boundary - first master
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Renew the SSH certificate if needed
+      ansible.builtin.include_role:
+        name: ssh_lease
+        tasks_from: renew.yml
+
+- name: First master and the API virtual IP
+  hosts: server[0]
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    k3s_version: "{{ k3s_bootstrap_version }}"
+    token: "{{ hostvars['localhost'].cluster_secrets_tokens[k3s_secret_name_token] }}"
+    agent_token: "{{ hostvars['localhost'].cluster_secrets_tokens[k3s_secret_name_agent_token] }}"
+  pre_tasks:
+    - name: Write the kube-vip manifests before K3s starts
+      ansible.builtin.include_role:
+        name: kube_vip
+  roles:
+    - role: k3s.orchestration.k3s_server
+      become: true
+  post_tasks:
+    - name: Wait for the API on the virtual IP
+      ansible.builtin.wait_for:
+        host: "{{ k3s_api_vip }}"
+        port: 6443
+        timeout: 300
+
+- name: Stage boundary - other masters
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Renew the SSH certificate if needed
+      ansible.builtin.include_role:
+        name: ssh_lease
+        tasks_from: renew.yml
+
+- name: Join the other masters one at a time
+  hosts: server[1:]
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    k3s_version: "{{ k3s_bootstrap_version }}"
+    token: "{{ hostvars['localhost'].cluster_secrets_tokens[k3s_secret_name_token] }}"
+    agent_token: "{{ hostvars['localhost'].cluster_secrets_tokens[k3s_secret_name_agent_token] }}"
+  roles:
+    - role: k3s.orchestration.k3s_server
+      become: true
+  post_tasks:
+    - name: Wait until this master is Ready
+      become: true
+      ansible.builtin.command:
+        argv:
+          - k3s
+          - kubectl
+          - get
+          - node
+          - "{{ inventory_hostname }}"
+          - -o
+          - jsonpath={.status.conditions[?(@.type=="Ready")].status}
+      register: bootstrap_master_ready
+      until: bootstrap_master_ready.stdout == 'True'
+      retries: 30
+      delay: 10
+      changed_when: false
+
+- name: Stage boundary - workers
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Renew the SSH certificate if needed
+      ansible.builtin.include_role:
+        name: ssh_lease
+        tasks_from: renew.yml
+
+- name: Workers
+  hosts: agent
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    k3s_version: "{{ k3s_bootstrap_version }}"
+    token: "{{ hostvars['localhost'].cluster_secrets_tokens[k3s_secret_name_token] }}"
+    agent_token: "{{ hostvars['localhost'].cluster_secrets_tokens[k3s_secret_name_agent_token] }}"
+  roles:
+    - role: k3s.orchestration.k3s_agent
+      become: true
+
+- name: Stage boundary - MetalLB
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Renew the SSH certificate if needed
+      ansible.builtin.include_role:
+        name: ssh_lease
+        tasks_from: renew.yml
+
+- name: MetalLB
+  hosts: server[0]
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - role: metallb
+
+- name: Admin kubeconfig on the masters
+  hosts: server
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - role: admin_kubeconfig
+
+- name: Completion checks
+  hosts: server[0]
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Read the admin kubeconfig for Infisical
+      ansible.builtin.include_role:
+        name: admin_kubeconfig
+        tasks_from: read.yml
+
+    - name: Check the nodes, the API virtual IP, CoreDNS, kube-vip and MetalLB
+      ansible.builtin.include_role:
+        name: cluster_checks
+      vars:
+        cluster_checks_expected_nodes: "{{ groups['k3s_cluster'] }}"
+
+    # K3s applies the files in the manifests folder at every start. The cluster
+    # keeps the resources; later changes go through Git (Argo CD), not these files.
+    - name: Delete the bootstrap manifests from the first master
+      become: true
+      ansible.builtin.file:
+        path: "{{ k3s_manifests_dir }}/{{ item }}"
+        state: absent
+      loop:
+        - kube-vip-rbac.yaml
+        - kube-vip.yaml
+        - metallb-native.yaml
+
+- name: Store the kubeconfig and report
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Store the admin kubeconfig in Infisical
+      ansible.builtin.include_role:
+        name: cluster_secrets
+        tasks_from: kubeconfig.yml
+
+    - name: Delete the SSH certificate leases in Infisical
+      ansible.builtin.include_role:
+        name: ssh_lease
+        tasks_from: release.yml
+
+    - name: Report
+      ansible.builtin.debug:
+        msg:
+          - "Bootstrap of {{ k3s_environment }} complete (repository {{ lookup('ansible.builtin.pipe', 'git rev-parse --short HEAD') }})."
+          - "Ready: {{ groups['k3s_cluster'] | join(', ') }}"
+          - "API: https://{{ k3s_api_vip }}:6443. Admin kubeconfig: Infisical {{ infisical_cluster_path }}/{{ k3s_secret_name_kubeconfig }}."
+          - "Next: the GitOps handoff (Argo CD) in docs/RUNBOOK.md."

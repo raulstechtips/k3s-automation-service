@@ -1,0 +1,6 @@
+---
+# Runs on localhost at a stage boundary. Infisical cannot renew an SSH
+# certificate, so a new lease replaces the files when little time is left.
+- name: Lease a new certificate when the current one expires soon
+  when: (now().timestamp() | int) >= (ssh_lease_renew_after | int)
+  ansible.builtin.include_tasks: main.yml

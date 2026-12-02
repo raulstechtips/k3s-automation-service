@@ -1,0 +1,60 @@
+---
+# Runs on the first master. The official MetalLB manifest of the pinned version
+# goes into the K3s manifests folder (plain manifests, no Helm), then the
+# address pool and the Layer 2 advertisement are applied.
+- name: Download the MetalLB manifest {{ k3s_metallb_version }}
+  become: true
+  ansible.builtin.get_url:
+    url: "https://raw.githubusercontent.com/metallb/metallb/{{ k3s_metallb_version }}/config/manifests/metallb-native.yaml"
+    dest: "{{ k3s_manifests_dir }}/metallb-native.yaml"
+    owner: root
+    group: root
+    mode: "0600"
+  register: metallb_download
+  until: metallb_download is succeeded
+  retries: 5
+  delay: 10
+
+- name: Wait for the MetalLB controller and speakers
+  become: true
+  ansible.builtin.command:
+    argv: [k3s, kubectl, -n, metallb-system, rollout, status, "{{ item }}", --timeout=60s]
+  loop:
+    - deployment/controller
+    - daemonset/speaker
+  register: metallb_rollout
+  until: metallb_rollout.rc == 0
+  retries: 10
+  delay: 10
+  changed_when: false
+
+- name: Wait for the MetalLB webhook endpoint
+  become: true
+  ansible.builtin.command:
+    argv:
+      - k3s
+      - kubectl
+      - -n
+      - metallb-system
+      - get
+      - endpointslices
+      - -l
+      - kubernetes.io/service-name=metallb-webhook-service
+      - -o
+      - jsonpath={.items[*].endpoints[*].addresses[*]}
+  register: metallb_webhook
+  until: metallb_webhook.rc == 0 and (metallb_webhook.stdout | trim | length > 0)
+  retries: 30
+  delay: 10
+  changed_when: false
+
+- name: Apply the address pool and the Layer 2 advertisement
+  become: true
+  ansible.builtin.command:
+    argv: [k3s, kubectl, apply, -f, "-"]
+    stdin: "{{ lookup('ansible.builtin.template', 'metallb-config.yaml.j2') }}"
+  register: metallb_apply
+  until: metallb_apply.rc == 0
+  retries: 5
+  delay: 10
+  changed_when: "'created' in metallb_apply.stdout or 'configured' in metallb_apply.stdout"

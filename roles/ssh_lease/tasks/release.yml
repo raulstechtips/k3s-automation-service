@@ -1,0 +1,14 @@
+---
+# Runs on localhost in the last play. It deletes the leases in Infisical. A
+# signed certificate stays valid until it expires; the lease_cleanup callback
+# deletes the local files.
+- name: Delete the leases in Infisical
+  no_log: true
+  infisical.vault.delete_dynamic_secret_lease:
+    login_data: "{{ infisical_session_login_data }}"
+    project_slug: "{{ infisical_ssh_project_slug }}"
+    env_slug: "{{ infisical_ssh_env }}"
+    path: "{{ infisical_ssh_path }}"
+    lease_id: "{{ item }}"
+  loop: "{{ ssh_lease_ids | default([]) }}"
+  failed_when: false

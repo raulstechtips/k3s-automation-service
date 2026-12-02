@@ -1,0 +1,24 @@
+---
+# Runs on the first master before K3s starts. K3s applies the files in the
+# manifests folder when it starts, so kube-vip brings up the API virtual IP
+# before the other masters join. bootstrap.yml deletes the files at the end.
+- name: Make the K3s manifests folder
+  become: true
+  ansible.builtin.file:
+    path: "{{ k3s_manifests_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Write the kube-vip manifests
+  become: true
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ k3s_manifests_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0600"
+  loop:
+    - kube-vip-rbac.yaml
+    - kube-vip.yaml

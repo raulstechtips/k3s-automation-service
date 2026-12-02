@@ -1,0 +1,55 @@
+---
+# Runs on the first master. Read-only checks: no test pods, no test services.
+- name: Wait until the expected nodes are Ready
+  become: true
+  ansible.builtin.command:
+    argv:
+      - k3s
+      - kubectl
+      - get
+      - nodes
+      - -o
+      - jsonpath={range .items[*]}{.metadata.name}={.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}
+  register: cluster_checks_nodes
+  vars:
+    cluster_checks_ready: "{{ cluster_checks_nodes.stdout_lines | select('search', '=True$') | map('regex_replace', '=True$', '') | list }}"
+  until: cluster_checks_expected_nodes | difference(cluster_checks_ready) | length == 0
+  retries: 30
+  delay: 10
+  changed_when: false
+
+- name: Check the Kubernetes API through the virtual IP
+  become: true
+  ansible.builtin.command:
+    argv: [k3s, kubectl, --kubeconfig, "{{ k3s_admin_kubeconfig_path }}", get, --raw, /readyz]
+  register: cluster_checks_vip
+  until: cluster_checks_vip.rc == 0 and cluster_checks_vip.stdout == 'ok'
+  retries: 12
+  delay: 5
+  changed_when: false
+
+- name: Check that CoreDNS, kube-vip and MetalLB are ready
+  become: true
+  ansible.builtin.command:
+    argv: [k3s, kubectl, -n, "{{ item.ns }}", rollout, status, "{{ item.name }}", --timeout=60s]
+  loop:
+    - {ns: kube-system, name: deployment/coredns}
+    - {ns: kube-system, name: daemonset/kube-vip-ds}
+    - {ns: metallb-system, name: deployment/controller}
+    - {ns: metallb-system, name: daemonset/speaker}
+  loop_control:
+    label: "{{ item.ns }}/{{ item.name }}"
+  register: cluster_checks_rollout
+  until: cluster_checks_rollout.rc == 0
+  retries: 10
+  delay: 10
+  changed_when: false
+
+- name: Check the MetalLB address pool and Layer 2 advertisement
+  become: true
+  ansible.builtin.command:
+    argv: [k3s, kubectl, -n, metallb-system, get, "{{ item }}", -o, name]
+  loop:
+    - ipaddresspools.metallb.io/default-pool
+    - l2advertisements.metallb.io/default
+  changed_when: false

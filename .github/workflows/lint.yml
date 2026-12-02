@@ -1,0 +1,41 @@
+---
+# Static checks for every pull request and every merge into main. This
+# repository is public, so the job runs on a GitHub-hosted runner, has no
+# secret and connects to no node.
+name: lint
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install the tools
+        run: |
+          pip install -r requirements.txt ansible-lint yamllint
+          ansible-galaxy collection install -r requirements.yml -p ./collections
+
+      - name: yamllint
+        run: yamllint .
+
+      - name: ansible-lint
+        run: ansible-lint
+
+      - name: Syntax check
+        run: |
+          for P in playbooks/*.yml; do
+            ansible-playbook --syntax-check -i inventories/prod "$P"
+          done

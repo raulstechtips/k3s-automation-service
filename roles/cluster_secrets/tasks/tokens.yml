@@ -1,0 +1,35 @@
+---
+# Runs on localhost after the operator confirms. A missing token is generated
+# here and stored in Infisical before K3s starts; an existing token is used.
+- name: Generate the missing join tokens
+  no_log: true
+  ansible.builtin.set_fact:
+    cluster_secrets_new: >-
+      {{ cluster_secrets_new | default({}) | combine({item: lookup('ansible.builtin.password', '/dev/null',
+      length=64, chars=['ascii_letters', 'digits'])}) }}
+  loop:
+    - "{{ k3s_secret_name_token }}"
+    - "{{ k3s_secret_name_agent_token }}"
+  when: item not in infisical_session_cluster_secrets
+
+- name: Store the new join tokens in Infisical
+  no_log: true
+  infisical.vault.create_secret:
+    login_data: "{{ infisical_session_login_data }}"
+    project_id: "{{ infisical_cluster_project_id }}"
+    env_slug: "{{ infisical_cluster_env }}"
+    path: "{{ infisical_cluster_path }}"
+    secret_name: "{{ item.key }}"
+    secret_value: "{{ item.value }}"
+    secret_comment: Created by k3s-automation-service bootstrap.yml
+  loop: "{{ cluster_secrets_new | default({}) | dict2items }}"
+
+- name: Show which join tokens were created (names only)
+  ansible.builtin.debug:
+    msg: "Created in Infisical: {{ (cluster_secrets_new | default({})).keys() | list | join(', ') or 'none' }}"
+
+- name: Keep the join tokens for this run
+  no_log: true
+  ansible.builtin.set_fact:
+    cluster_secrets_tokens: "{{ infisical_session_cluster_secrets | combine(cluster_secrets_new | default({})) }}"
+    cluster_secrets_new: {}
