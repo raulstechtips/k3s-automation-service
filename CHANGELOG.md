@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [1.1.0] - 2026-12-02
+
+### Added
+
 - Add `playbooks/oidc.yml` and the `oidc` role: kubectl login through Keycloak (OIDC) with the API server `AuthenticationConfiguration`, one master at a time, and the ClusterRoleBindings of the Keycloak groups (created only when missing) ([DEVSECOPS-221](https://raulstechtips.atlassian.net/browse/DEVSECOPS-221))
 - Add `inventories/example` for the lint and syntax checks ([DEVSECOPS-221](https://raulstechtips.atlassian.net/browse/DEVSECOPS-221))
 
@@ -16,8 +24,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Move the PROD inventory to the private repository `k3s-automation-inventory`, which runs the playbooks from this repository as a Git submodule at a release tag ([DEVSECOPS-221](https://raulstechtips.atlassian.net/browse/DEVSECOPS-221))
 - Environment values are in `inventories/<env>/group_vars/all/` (`main.yml`, `oidc.yml`) ([DEVSECOPS-221](https://raulstechtips.atlassian.net/browse/DEVSECOPS-221))
-
-### Fixed
 
 ## [1.0.0] - 2026-12-02
 
@@ -33,5 +39,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Release this repository with the Jenkins `releaseConfigurablePipeline()` (`Jenkinsfile`) ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
 - Add the lint workflow: yamllint, ansible-lint and a syntax check on each pull request ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
 
-[Unreleased]: https://github.com/raulstechtips/k3s-automation-service/compare/1.0.0...HEAD
+[Unreleased]: https://github.com/raulstechtips/k3s-automation-service/compare/1.1.0...HEAD
+[1.1.0]: https://github.com/raulstechtips/k3s-automation-service/compare/1.0.0...1.1.0
 [1.0.0]: https://github.com/raulstechtips/k3s-automation-service/releases/tag/1.0.0
