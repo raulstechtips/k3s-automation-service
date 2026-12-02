@@ -85,8 +85,8 @@ Each value must be set. Preflight stops on an empty value and names it.
 
 If the run stops with an error, read the failed task. The local certificate
 files are deleted also after a failure. Fix the cause, then run the playbook
-again. If the first master already holds a datastore, the run stops: the
-recovery of a partly created cluster is a manual procedure.
+again. If the first master already holds a datastore, the run stops: run
+`playbooks/uninstall.yml` (section 6), then run the bootstrap again.
 
 ## 5. Add a worker
 
@@ -105,7 +105,34 @@ recovery of a partly created cluster is a manual procedure.
 4. Read the plan and type `yes`.
 5. Result: "<name> joined prod with K3s <version> and is Ready."
 
-## 6. Use the admin kubeconfig
+## 6. Uninstall the cluster
+
+**This deletes the cluster and all its workloads.** Use it to start again
+after a bootstrap that stopped with an error.
+
+1. Run (the same output rules as for the bootstrap):
+
+   ```
+   ansible-playbook -i inventories/prod playbooks/uninstall.yml
+   ```
+
+2. Preflight connects to the 6 VMs. It changes nothing.
+3. Read the plan. It shows the nodes with K3s and the Infisical secrets that it deletes.
+4. Type `yes` to continue. Any other answer stops the run, and nothing changes.
+5. The playbook then:
+   1. runs `k3s-agent-uninstall.sh` on the workers,
+   2. runs `k3s-uninstall.sh` on the masters and removes the API virtual IP from `eth0`,
+   3. removes `/etc/resolv.k3s.conf`, `/root/.kube/config`, `/usr/local/bin/k3s-install.sh` and the forwarding sysctl lines on all nodes,
+   4. deletes `K3S_TOKEN`, `K3S_AGENT_TOKEN` and `KUBECONFIG_ADMIN` in Infisical. The `/admin/kubernetes` folder stays,
+   5. deletes the SSH leases in Infisical.
+6. Result: the last task prints "Uninstall of prod complete".
+
+The `policycoreutils` package stays installed. The running kernel keeps IP
+forwarding on until the next reboot. A node where K3s is not installed is
+skipped. If a node fails, the secrets in Infisical are not deleted: fix the
+cause and run the playbook again.
+
+## 7. Use the admin kubeconfig
 
 The admin kubeconfig is a break-glass credential. Get it only when you need it,
 and do not keep it on disk:
@@ -117,7 +144,7 @@ KUBECONFIG=<(infisical secrets get KUBECONFIG_ADMIN --projectId <k3s-ntpo projec
 You can also run `kubectl` as root on a master (`sudo kubectl get nodes`), which
 uses `/root/.kube/config`.
 
-## 7. After bootstrap: GitOps handoff
+## 8. After bootstrap: GitOps handoff
 
 1. Install Argo CD with Helm (ingress disabled).
 2. Argo CD takes over its own release from `cluster-config`.

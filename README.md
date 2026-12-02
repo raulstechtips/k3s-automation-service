@@ -8,6 +8,7 @@ CI pipeline runs it.
 |---|---|
 | Create a new cluster from 3 prepared server VMs and 3 worker VMs | `playbooks/bootstrap.yml` |
 | Join one prepared worker VM to the cluster | `playbooks/add-worker.yml` |
+| Remove K3s from all nodes and delete the cluster secrets in Infisical | `playbooks/uninstall.yml` |
 
 K3s upgrades are not done here: System Upgrade Controller does them from
 `cluster-config` through Argo CD.
@@ -32,6 +33,7 @@ playbooks/
   group_vars/all.yml         shared settings: connection, networking, taint, resolver path
   bootstrap.yml
   add-worker.yml
+  uninstall.yml
 roles/
   preflight/                 output checks, value checks, node readiness, plan and yes/no
   infisical_session/         Infisical login with the operator's CLI session

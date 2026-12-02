@@ -1,0 +1,155 @@
+---
+# Remove K3s and everything that bootstrap.yml added from all nodes, then
+# delete the cluster secrets in Infisical (the folder stays).
+#   ansible-playbook -i inventories/<env> playbooks/uninstall.yml
+# This deletes the cluster and all its workloads. See docs/RUNBOOK.md.
+
+- name: Preflight on this computer
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Check the output settings and the values, open Infisical and lease the SSH certificate
+      ansible.builtin.include_role:
+        name: preflight
+        tasks_from: local.yml
+
+- name: Preflight on the nodes
+  hosts: k3s_cluster
+  gather_facts: true
+  any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
+  tasks:
+    - name: Check each node
+      ansible.builtin.include_role:
+        name: preflight
+        tasks_from: nodes.yml
+
+- name: Plan and confirmation
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Find the cluster secrets that exist in Infisical
+      ansible.builtin.set_fact:
+        uninstall_secrets: >-
+          {{ [k3s_secret_name_token, k3s_secret_name_agent_token, k3s_secret_name_kubeconfig]
+          | select('in', infisical_session_cluster_secrets) | list }}
+
+    - name: Build the plan
+      ansible.builtin.set_fact:
+        preflight_plan:
+          - "Operation: UNINSTALL the cluster in {{ k3s_environment }} (repository {{ lookup('ansible.builtin.pipe', 'git rev-parse --short HEAD') }})"
+          - "This deletes the cluster and all its workloads."
+          - >-
+            Nodes with K3s installed (K3s is removed):
+            {{ groups['k3s_cluster'] | map('extract', hostvars) | selectattr('preflight_k3s_binary.stat.exists')
+            | map(attribute='inventory_hostname') | join(', ') or 'none' }}
+          - >-
+            All nodes: remove {{ k3s_resolv_conf_path }}, {{ k3s_admin_kubeconfig_path }}, /usr/local/bin/k3s-install.sh,
+            the forwarding sysctl lines; masters: remove the API virtual IP {{ k3s_api_vip }} from {{ k3s_flannel_iface }}
+          - >-
+            Infisical {{ infisical_cluster_path }} ({{ infisical_cluster_env }}), the folder stays:
+            DELETE {{ uninstall_secrets | join(', ') or 'nothing (no secret exists)' }}
+
+    - name: Show the plan and ask
+      ansible.builtin.include_role:
+        name: preflight
+        tasks_from: confirm.yml
+
+- name: Uninstall K3s from the workers
+  hosts: agent
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
+  tasks:
+    - name: Run the K3s agent uninstall script
+      ansible.builtin.command:
+        cmd: /usr/local/bin/k3s-agent-uninstall.sh
+        removes: /usr/local/bin/k3s-agent-uninstall.sh
+
+- name: Uninstall K3s from the masters
+  hosts: server
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
+  tasks:
+    - name: Run the K3s uninstall script
+      ansible.builtin.command:
+        cmd: /usr/local/bin/k3s-uninstall.sh
+        removes: /usr/local/bin/k3s-uninstall.sh
+
+    # kube-vip adds the virtual IP to the interface. The uninstall script does not remove it.
+    - name: Read the addresses of the interface
+      ansible.builtin.command:
+        argv: [ip, -4, -o, addr, show, dev, "{{ k3s_flannel_iface }}"]
+      register: uninstall_addresses
+      changed_when: false
+
+    - name: Remove the API virtual IP from the interface
+      when: (' ' ~ k3s_api_vip ~ '/') in uninstall_addresses.stdout
+      ansible.builtin.command:
+        argv: [ip, addr, del, "{{ k3s_api_vip }}/32", dev, "{{ k3s_flannel_iface }}"]
+      changed_when: true
+
+- name: Remove the files and settings that bootstrap added
+  hosts: k3s_cluster
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
+  tasks:
+    - name: Remove the files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ k3s_resolv_conf_path }}"
+        - "{{ k3s_admin_kubeconfig_path }}"
+        - /usr/local/bin/k3s-install.sh
+        - /etc/modules-load.d/br_netfilter.conf
+
+    # The running kernel keeps the value until the next reboot.
+    - name: Remove the forwarding sysctl lines of the prereq role
+      ansible.posix.sysctl:
+        name: "{{ item }}"
+        state: absent
+        reload: false
+      loop:
+        - net.ipv4.ip_forward
+        - net.ipv6.conf.all.forwarding
+
+- name: Delete the cluster secrets and report
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    # Only after all nodes are uninstalled: a failed node keeps the tokens.
+    - name: Delete the cluster secrets in Infisical (the folder stays)
+      no_log: true
+      infisical.vault.delete_secret:
+        login_data: "{{ infisical_session_login_data }}"
+        project_id: "{{ infisical_cluster_project_id }}"
+        env_slug: "{{ infisical_cluster_env }}"
+        path: "{{ infisical_cluster_path }}"
+        secret_name: "{{ item }}"
+      loop: "{{ uninstall_secrets }}"
+
+    - name: Delete the SSH certificate leases in Infisical
+      ansible.builtin.include_role:
+        name: ssh_lease
+        tasks_from: release.yml
+
+    - name: Report
+      ansible.builtin.debug:
+        msg:
+          - "Uninstall of {{ k3s_environment }} complete (repository {{ lookup('ansible.builtin.pipe', 'git rev-parse --short HEAD') }})."
+          - "K3s removed from: {{ groups['k3s_cluster'] | join(', ') }}"
+          - "Deleted in Infisical {{ infisical_cluster_path }}: {{ uninstall_secrets | join(', ') or 'nothing' }}"
+          - "Next: playbooks/bootstrap.yml creates a new cluster."

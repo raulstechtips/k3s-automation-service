@@ -130,7 +130,15 @@ Check the output settings and the values
 | 10. Cleanup and report | Bootstrap manifests deleted, kubeconfig stored in Infisical, leases deleted | Report |
 
 The first host in the `server` group initializes the cluster. Bootstrap stops
-when that host already holds a K3s datastore.
+when that host already holds a K3s datastore. To start again after a failed
+bootstrap, run `uninstall.yml`: it removes K3s and the bootstrap files from
+all nodes, removes the API virtual IP, and deletes the three cluster secrets
+in Infisical (the folder stays). The secrets are deleted last, so a failed
+node keeps them.
+
+Each node's K3s config sets `node-ip` to the node's own `eth0` address. When
+kube-vip holds the virtual IP, `eth0` has two addresses, and K3s does not
+start without `node-ip`.
 
 **The bootstrap manifests are deleted at the end.** K3s applies every file in
 `/var/lib/rancher/k3s/server/manifests` at each start. If the files stayed, a

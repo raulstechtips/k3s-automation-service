@@ -31,7 +31,10 @@ api_endpoint: "{{ k3s_api_vip }}"
 k3s_server_kubeconfig_fetch: false
 user_kubectl: false
 k3s_server_config_mode: "0600"
+# node-ip: the node's primary address. When kube-vip holds the API virtual IP,
+# the interface has 2 addresses and K3s does not start without node-ip.
 server_config_yaml: |
+  node-ip: {{ ansible_facts[k3s_flannel_iface]['ipv4']['address'] }}
   flannel-iface: {{ k3s_flannel_iface }}
   resolv-conf: {{ k3s_resolv_conf_path }}
   write-kubeconfig-mode: "0600"
@@ -41,5 +44,6 @@ server_config_yaml: |
   node-taint:
     - {{ k3s_master_taint }}
 agent_config_yaml: |
+  node-ip: {{ ansible_facts[k3s_flannel_iface]['ipv4']['address'] }}
   flannel-iface: {{ k3s_flannel_iface }}
   resolv-conf: {{ k3s_resolv_conf_path }}
