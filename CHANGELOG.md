@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [1.2.0] - 2026-12-16
+
+Turn off the ExtendWebSocketsToKubelet feature gate which stops kubectl exec stream over a slow link after 61 seconds
+
+### Added
+
 - [DEVSECOPS-220](https://raulstechtips.atlassian.net/browse/DEVSECOPS-220)
   - Add `playbooks/update.yml` and the `config_update` role: apply the K3s settings of `server_config_yaml` and `agent_config_yaml` to a running cluster. It compares each node key by key, shows the settings to add, change and remove per node, asks, then changes and restarts only the different nodes, masters first, one node at a time, each until it is Ready. It stops when a node's K3s version is not `k3s_bootstrap_version`, or when a setting that K3s uses only at creation (`k3s_update_create_only_keys`) is different.
 
@@ -50,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Release this repository with the Jenkins `releaseConfigurablePipeline()` (`Jenkinsfile`).
   - Add the lint workflow: yamllint, ansible-lint and a syntax check on each pull request.
 
-[Unreleased]: https://github.com/raulstechtips/k3s-automation-service/compare/1.1.0...HEAD
+[Unreleased]: https://github.com/raulstechtips/k3s-automation-service/compare/1.2.0...HEAD
+[1.2.0]: https://github.com/raulstechtips/k3s-automation-service/compare/1.1.0...1.2.0
 [1.1.0]: https://github.com/raulstechtips/k3s-automation-service/compare/1.0.0...1.1.0
 [1.0.0]: https://github.com/raulstechtips/k3s-automation-service/releases/tag/1.0.0
