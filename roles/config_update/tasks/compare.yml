@@ -1,0 +1,79 @@
+---
+# Runs on each node after preflight. It only reads. It compares the K3s config
+# file on the node with server_config_yaml or agent_config_yaml, key by key.
+# The server config file holds the join tokens: the file content never goes to
+# the output, and the fork's own keys are taken out before the comparison.
+- name: Read whether the K3s config file is there
+  become: true
+  ansible.builtin.stat:
+    path: "{{ k3s_config_path }}"
+  register: config_update_file_stat
+
+- name: Stop when the K3s config file is not there
+  ansible.builtin.assert:
+    that: config_update_file_stat.stat.exists
+    fail_msg: >-
+      {{ k3s_config_path }} is not on {{ inventory_hostname }}. update.yml compares the settings with
+      the file that bootstrap.yml or add-worker.yml wrote.
+    quiet: true
+
+- name: Read the K3s version of this node
+  ansible.builtin.command: k3s --version
+  register: config_update_version_output
+  changed_when: false
+
+- name: Read the K3s config file
+  become: true
+  ansible.builtin.slurp:
+    src: "{{ k3s_config_path }}"
+  register: config_update_file
+  no_log: true
+
+- name: Read the settings for this node
+  ansible.builtin.set_fact:
+    config_update_is_server: "{{ inventory_hostname in groups['server'] }}"
+    config_update_version: "{{ config_update_version_output.stdout_lines[0] | regex_replace('^k3s version (\\S+).*$', '\\1') }}"
+    config_update_wanted: "{{ (server_config_yaml if inventory_hostname in groups['server'] else agent_config_yaml) | from_yaml }}"
+
+- name: Keep the fork's keys out of the comparison
+  ansible.builtin.set_fact:
+    config_update_kept_keys: "{{ k3s_update_fork_keys | difference(config_update_wanted.keys() | list) }}"
+
+- name: Read the settings on the node, without the fork's keys
+  no_log: true
+  ansible.builtin.set_fact:
+    config_update_live: >-
+      {{ (config_update_file.content | b64decode | from_yaml | default({}, true)) | dict2items
+      | rejectattr('key', 'in', config_update_kept_keys) | items2dict }}
+
+- name: Find the settings to add, change and remove
+  ansible.builtin.set_fact:
+    config_update_add: "{{ config_update_wanted.keys() | list | difference(config_update_live.keys() | list) }}"
+    config_update_remove: "{{ config_update_live.keys() | list | difference(config_update_wanted.keys() | list) }}"
+    config_update_change: >-
+      {{ config_update_wanted | dict2items | difference(config_update_live | dict2items) | map(attribute='key')
+      | list | difference(config_update_live.keys() | list | symmetric_difference(config_update_wanted.keys() | list)) }}
+
+- name: Collect the differences of this node
+  ansible.builtin.set_fact:
+    config_update_changes: "{{ config_update_add + config_update_change + config_update_remove }}"
+
+- name: Describe each difference of this node
+  ansible.builtin.set_fact:
+    config_update_create_only: "{{ config_update_changes | intersect(k3s_update_create_only_keys) }}"
+    config_update_plan_items: >-
+      {{ (config_update_add | map('regex_replace', '^', 'ADD ')
+          | zip(config_update_add | map('extract', config_update_wanted) | map('to_json')) | map('join', ' = ') | list)
+      + (config_update_change | map('regex_replace', '^', 'CHANGE ') | map('regex_replace', '$', ' =')
+          | zip(config_update_change | map('extract', config_update_live) | map('to_json') | map('regex_replace', '$', ' ->'),
+                config_update_change | map('extract', config_update_wanted) | map('to_json'))
+          | map('join', ' ') | list)
+      + (config_update_remove | map('regex_replace', '^', 'REMOVE ')
+          | zip(config_update_remove | map('extract', config_update_live) | map('to_json')) | map('join', ' = ') | list) }}
+
+- name: Describe the differences of this node for the plan
+  ansible.builtin.set_fact:
+    config_update_plan_line: >-
+      {{ inventory_hostname ~ ': '
+      ~ ((config_update_plan_items | join('; ')) ~ '; then restart ' ~ ('k3s' if config_update_is_server else 'k3s-agent')
+         if config_update_plan_items else 'no change') }}

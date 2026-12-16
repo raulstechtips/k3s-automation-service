@@ -1,0 +1,65 @@
+---
+# Runs on one node at a time (serial: 1), with become, only on a node that
+# compare.yml found different. The server file is written the same way as the
+# fork writes it: the fork's keys from the node plus server_config_yaml. The
+# agent file is agent_config_yaml. The server file holds the join tokens: no_log.
+- name: Read the K3s config file again
+  ansible.builtin.slurp:
+    src: "{{ k3s_config_path }}"
+  register: config_update_file_now
+  no_log: true
+
+- name: Write the K3s config file with the settings
+  ansible.builtin.copy:
+    content: >-
+      {{ ((config_update_file_now.content | b64decode | from_yaml | default({}, true)) | dict2items
+      | selectattr('key', 'in', config_update_kept_keys) | items2dict | combine(config_update_wanted) | to_nice_yaml)
+      if config_update_is_server else agent_config_yaml }}
+    dest: "{{ k3s_config_path }}"
+    owner: root
+    group: root
+    mode: "{{ k3s_server_config_mode if config_update_is_server else '0644' }}"
+  no_log: true
+
+- name: Restart K3s on this node
+  ansible.builtin.systemd_service:
+    name: "{{ 'k3s' if config_update_is_server else 'k3s-agent' }}"
+    state: restarted
+
+- name: Wait until the API server of this master is ready
+  when: config_update_is_server
+  ansible.builtin.command:
+    argv: [k3s, kubectl, get, --raw, /readyz]
+  register: config_update_readyz
+  until: config_update_readyz.stdout == 'ok'
+  retries: 30
+  delay: 10
+  changed_when: false
+  failed_when: false
+
+- name: Stop when the API server of this master is not ready
+  when: config_update_is_server
+  ansible.builtin.assert:
+    that: config_update_readyz.stdout == 'ok'
+    fail_msg: >-
+      The API server on {{ inventory_hostname }} is not ready after the change. Read
+      "journalctl -u k3s" on the master: K3s stops on a wrong or unknown setting.
+      The other nodes did not change.
+    quiet: true
+
+- name: Wait until this node is Ready
+  delegate_to: "{{ inventory_hostname if config_update_is_server else groups['server'][0] }}"
+  ansible.builtin.command:
+    argv:
+      - k3s
+      - kubectl
+      - get
+      - node
+      - "{{ inventory_hostname }}"
+      - -o
+      - jsonpath={.status.conditions[?(@.type=="Ready")].status}
+  register: config_update_node_ready
+  until: config_update_node_ready.stdout == 'True'
+  retries: 30
+  delay: 10
+  changed_when: false

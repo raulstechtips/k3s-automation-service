@@ -235,3 +235,42 @@ uses `/root/.kube/config`.
 
 The first System Upgrade Controller Plan must use the same K3s version as
 `k3s_bootstrap_version`, or the upgrade starts at the first sync.
+
+## 10. Update the K3s settings of a running cluster
+
+Use this after a release of this repository changes `server_config_yaml` or
+`agent_config_yaml` (`playbooks/group_vars/all.yml`). A new cluster gets the
+same settings from the bootstrap; you do not run this after a bootstrap.
+
+1. Make sure that `k3s_bootstrap_version` in
+   `inventories/prod/group_vars/all/main.yml` is the K3s version of the cluster
+   (`kubectl get nodes`, column VERSION). If you upgraded the cluster with the
+   System Upgrade Controller, change the value first.
+2. Run (the same output rules as for the bootstrap):
+
+   ```
+   ansible-playbook -i inventories/prod k3s-automation-service/playbooks/update.yml
+   ```
+
+3. Preflight connects to all nodes and reads `/etc/rancher/k3s/config.yaml`.
+   It changes nothing. It stops when:
+   - K3s is not installed on a node,
+   - a node has a K3s version that is not `k3s_bootstrap_version`. Finish the
+     upgrade, or set the value to the version of the cluster,
+   - a setting that K3s uses only when the cluster is created
+     (`k3s_update_create_only_keys`, for example `cluster-cidr` or `node-ip`)
+     is different.
+4. Read the plan. For each node it shows `no change`, or each setting that it
+   will ADD, CHANGE (old -> new) or REMOVE, and the service that restarts. If
+   no node is different, the plan says "No changes" and the run ends without
+   a question.
+5. Type `yes` to continue. Any other answer stops the run, and nothing changes.
+6. The playbook then, one node at a time, masters first, only on the nodes
+   with a difference: writes `/etc/rancher/k3s/config.yaml`, restarts `k3s`
+   (master) or `k3s-agent` (worker), and waits until the API server of the
+   master answers `/readyz` and the node is Ready. The running pods stay up.
+7. Result: the last task prints "Update of prod complete" and the changed nodes.
+
+If a node does not come back, the run stops and the next nodes do not change.
+Read `journalctl -u k3s` (or `k3s-agent`) on that node: K3s stops on a wrong or
+unknown setting. Correct the setting, release, and run the playbook again.

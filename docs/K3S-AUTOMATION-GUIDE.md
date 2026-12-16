@@ -17,7 +17,8 @@ credential is in Git.
   Infisical with their own account. No CI pipeline is necessary.
 - Ansible creates the cluster (`bootstrap.yml`) and adds workers
   (`add-worker.yml`). `oidc.yml` sets kubectl login through Keycloak on a
-  running cluster.
+  running cluster. `update.yml` applies changed K3s settings to a running
+  cluster.
 - System Upgrade Controller does the K3s version upgrades. Its Plans are in
   `cluster-config`, and Argo CD delivers them.
 - Worker replacement, server replacement and recovery are later work.
@@ -209,11 +210,44 @@ pinned by release tag in `requirements.yml`. The fork's Jenkins job
 - The admin kubeconfig stays the break-glass credential when Keycloak is not
   available.
 
+## Update the K3s settings
+
+`server_config_yaml` and `agent_config_yaml` in `playbooks/group_vars/all.yml`
+are the one list of K3s settings. The bootstrap and add-worker write them at
+install time. `update.yml` applies a change to a running cluster, the same way
+as a Terraform plan and apply:
+
+- It reads `/etc/rancher/k3s/config.yaml` on each node and compares it with
+  the settings key by key. The keys that the fork adds to the server file
+  itself (`k3s_update_fork_keys`: the join tokens, `server`, `cluster-init`,
+  `tls-san`) stay as they are and are not compared. The file content is never
+  in the output, because it holds the tokens.
+- The plan shows each setting to add, change or remove, per node. A setting
+  that is removed from the list is removed from the nodes.
+- It stops when a node's K3s version is not `k3s_bootstrap_version`, so a
+  setting is never applied to a version that does not know it. The version
+  of a running cluster still changes only through the System Upgrade
+  Controller.
+- It stops when a setting of `k3s_update_create_only_keys` (`cluster-cidr`,
+  `service-cidr`, `cluster-dns`, `cluster-init`, `datastore-endpoint`,
+  `flannel-backend`, `node-ip`) is different. K3s uses these only when the
+  cluster or the node is created.
+- After `yes`, it changes only the different nodes, masters first, one node at
+  a time. Each node restarts `k3s` or `k3s-agent` and must be Ready (and a
+  master must answer `/readyz`) before the next node.
+- It does not touch the OIDC drop-in of `oidc.yml`.
+
+The settings turn off the beta feature gate `ExtendWebSocketsToKubelet` on the
+API servers and on all kubelets. With the gate on (K3s 1.37), a long
+`kubectl exec` stream over a slow link, for example a database dump through
+Tailscale, stops after 61 seconds: the heartbeat answer waits behind the
+stream data (kubernetes/kubernetes#144260).
+
 ## Configuration layers
 
 | Layer | File | Contents |
 |---|---|---|
-| Shared | `playbooks/group_vars/all.yml` | Connection, Flannel interface, resolver path, taint, fork variables, OIDC paths, claims and prefix |
+| Shared | `playbooks/group_vars/all.yml` | Connection, Flannel interface, resolver path, taint, fork variables, K3s settings of each node, OIDC paths, claims and prefix |
 | Environment | `inventories/<env>/group_vars/all/main.yml` | API virtual IP, MetalLB pool, upstream DNS, versions, Infisical names |
 | Environment (OIDC) | `inventories/<env>/group_vars/all/oidc.yml` | Keycloak issuer URL, client ID, ClusterRoleBindings |
 | Nodes | `inventories/<env>/hosts.yml` | Masters (`server`), workers (`agent`), DNS names (Pi-hole records) |
