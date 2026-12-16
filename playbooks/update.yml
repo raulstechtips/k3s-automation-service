@@ -1,0 +1,160 @@
+---
+# Apply the K3s settings (server_config_yaml, agent_config_yaml in
+# playbooks/group_vars/all.yml) to a running cluster: compare each node with the
+# settings, show the plan, ask, then change only the nodes that are different.
+#   ansible-playbook -i inventories/<env> playbooks/update.yml
+# See docs/RUNBOOK.md.
+
+- name: Preflight on this computer
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Check the output settings and the values, open Infisical and lease the SSH certificate
+      ansible.builtin.include_role:
+        name: preflight
+        tasks_from: local.yml
+
+- name: Preflight and comparison on the nodes
+  hosts: k3s_cluster
+  gather_facts: true
+  any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
+  tasks:
+    - name: Check each node
+      ansible.builtin.include_role:
+        name: preflight
+        tasks_from: nodes.yml
+
+    - name: Stop when K3s is not installed
+      ansible.builtin.assert:
+        that: preflight_k3s_binary.stat.exists
+        fail_msg: >-
+          K3s is not installed on {{ inventory_hostname }}. update.yml changes a running cluster;
+          run bootstrap.yml or add-worker.yml first.
+        quiet: true
+
+    - name: Compare the K3s config file with the settings
+      ansible.builtin.include_role:
+        name: config_update
+        tasks_from: compare.yml
+
+- name: Plan and confirmation
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Read the versions and the differences of the nodes
+      ansible.builtin.set_fact:
+        update_version_mismatch: >-
+          {{ groups['k3s_cluster'] | map('extract', hostvars) | rejectattr('config_update_version', 'equalto', k3s_bootstrap_version)
+          | map(attribute='inventory_hostname') | list }}
+        update_create_only_nodes: >-
+          {{ groups['k3s_cluster'] | map('extract', hostvars) | selectattr('config_update_create_only')
+          | map(attribute='inventory_hostname') | list }}
+        update_nodes: >-
+          {{ groups['k3s_cluster'] | map('extract', hostvars) | selectattr('config_update_changes')
+          | map(attribute='inventory_hostname') | list }}
+
+    - name: Stop when a node has a different K3s version
+      ansible.builtin.assert:
+        that: update_version_mismatch | length == 0
+        fail_msg: >-
+          update.yml runs only when every node has the K3s version of k3s_bootstrap_version
+          ({{ k3s_bootstrap_version }}), so a new setting is never applied to a version that does not know it.
+          Different: {% for n in update_version_mismatch %}{{ n }} has {{ hostvars[n].config_update_version }}{{ ', ' if not loop.last }}{% endfor %}.
+          Finish the upgrade with the System Upgrade Controller Plan, or set k3s_bootstrap_version
+          to the version of the cluster, then run again. Nothing was changed.
+        quiet: true
+
+    - name: Stop when a setting can be set only when the cluster is created
+      ansible.builtin.assert:
+        that: update_create_only_nodes | length == 0
+        fail_msg: >-
+          K3s uses these settings only when the cluster or the node is created, so update.yml does not change them:
+          {% for n in update_create_only_nodes %}{{ n }}: {{ hostvars[n].config_update_create_only | join(', ') }}{{ '; ' if not loop.last }}{% endfor %}.
+          Set them back to the values on the nodes. Nothing was changed.
+        quiet: true
+
+    - name: Build the plan
+      ansible.builtin.set_fact:
+        preflight_plan: >-
+          {{ ['Operation: update the K3s settings in ' ~ k3s_environment ~ ' (repository '
+              ~ lookup('ansible.builtin.pipe', 'git rev-parse --short HEAD') ~ ')',
+              'K3s version on all nodes: ' ~ k3s_bootstrap_version]
+          + (groups['k3s_cluster'] | map('extract', hostvars, 'config_update_plan_line') | list)
+          + ['Order: the masters, then the workers, one node at a time. Each node must be Ready before the next one.'
+             if update_nodes else 'No changes. The cluster has the settings.'] }}
+
+    - name: Show the plan
+      when: not update_nodes
+      ansible.builtin.debug:
+        msg: "{{ preflight_plan }}"
+
+    - name: Show the plan and ask
+      when: update_nodes | length > 0
+      ansible.builtin.include_role:
+        name: preflight
+        tasks_from: confirm.yml
+
+    - name: Renew the SSH certificate if needed
+      ansible.builtin.include_role:
+        name: ssh_lease
+        tasks_from: renew.yml
+
+- name: Update the masters, one at a time
+  hosts: server
+  gather_facts: false
+  serial: 1
+  become: true
+  any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
+  tasks:
+    - name: Apply the settings to this master
+      when: config_update_changes | length > 0
+      ansible.builtin.include_role:
+        name: config_update
+        tasks_from: apply.yml
+
+- name: Stage boundary - workers
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Renew the SSH certificate if needed
+      ansible.builtin.include_role:
+        name: ssh_lease
+        tasks_from: renew.yml
+
+- name: Update the workers, one at a time
+  hosts: agent
+  gather_facts: false
+  serial: 1
+  become: true
+  any_errors_fatal: true
+  # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
+  max_fail_percentage: 0
+  tasks:
+    - name: Apply the settings to this worker
+      when: config_update_changes | length > 0
+      ansible.builtin.include_role:
+        name: config_update
+        tasks_from: apply.yml
+
+- name: Report
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Delete the SSH certificate leases in Infisical
+      ansible.builtin.include_role:
+        name: ssh_lease
+        tasks_from: release.yml
+
+    - name: Report
+      ansible.builtin.debug:
+        msg:
+          - "Update of {{ k3s_environment }} complete (repository {{ lookup('ansible.builtin.pipe', 'git rev-parse --short HEAD') }})."
+          - "Changed and Ready: {{ update_nodes | join(', ') or 'none (no changes)' }}"

@@ -9,37 +9,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- [DEVSECOPS-220](https://raulstechtips.atlassian.net/browse/DEVSECOPS-220)
+  - Add `playbooks/update.yml` and the `config_update` role: apply the K3s settings of `server_config_yaml` and `agent_config_yaml` to a running cluster. It compares each node key by key, shows the settings to add, change and remove per node, asks, then changes and restarts only the different nodes, masters first, one node at a time, each until it is Ready. It stops when a node's K3s version is not `k3s_bootstrap_version`, or when a setting that K3s uses only at creation (`k3s_update_create_only_keys`) is different.
+
 ### Changed
+
+- [DEVSECOPS-220](https://raulstechtips.atlassian.net/browse/DEVSECOPS-220)
+  - Turn off the `ExtendWebSocketsToKubelet` feature gate on the API servers and on all kubelets. With the gate on, a long `kubectl exec` stream over a slow link stops after 61 seconds (kubernetes/kubernetes#144260).
 
 ### Fixed
 
-- `docs/RUNBOOK.md` section 7.3: add `--exec-interactive-mode=IfAvailable` to `kubectl config set-credentials`. Without it, kubectl stops with "interactiveMode must be specified ... to use exec authentication plugin"
+- Hotfix: `docs/RUNBOOK.md` section 7.3: add `--exec-interactive-mode=IfAvailable` to `kubectl config set-credentials`. Without it, kubectl stops with "interactiveMode must be specified ... to use exec authentication plugin"
 
 ## [1.1.0] - 2026-12-02
 
 ### Added
 
-- Add `playbooks/oidc.yml` and the `oidc` role: kubectl login through Keycloak (OIDC) with the API server `AuthenticationConfiguration`, one master at a time, and the ClusterRoleBindings of the Keycloak groups (created only when missing) ([DEVSECOPS-221](https://raulstechtips.atlassian.net/browse/DEVSECOPS-221))
-- Add `inventories/example` for the lint and syntax checks ([DEVSECOPS-221](https://raulstechtips.atlassian.net/browse/DEVSECOPS-221))
+- [DEVSECOPS-221](https://raulstechtips.atlassian.net/browse/DEVSECOPS-221)
+  - Add `playbooks/oidc.yml` and the `oidc` role: kubectl login through Keycloak (OIDC) with the API server `AuthenticationConfiguration`, one master at a time, and the ClusterRoleBindings of the Keycloak groups (created only when missing)
+  - Add `inventories/example` for the lint and syntax checks
 
 ### Changed
 
-- Move the PROD inventory to the private repository `k3s-automation-inventory`, which runs the playbooks from this repository as a Git submodule at a release tag ([DEVSECOPS-221](https://raulstechtips.atlassian.net/browse/DEVSECOPS-221))
-- Environment values are in `inventories/<env>/group_vars/all/` (`main.yml`, `oidc.yml`) ([DEVSECOPS-221](https://raulstechtips.atlassian.net/browse/DEVSECOPS-221))
+- [DEVSECOPS-221](https://raulstechtips.atlassian.net/browse/DEVSECOPS-221)
+  - Move the PROD inventory to the private repository `k3s-automation-inventory`, which runs the playbooks from this repository as a Git submodule at a release tag.
+  - Environment values are in `inventories/<env>/group_vars/all/` (`main.yml`, `oidc.yml`).
 
 ## [1.0.0] - 2026-12-02
 
 ### Added
 
-- Add `playbooks/bootstrap.yml`: create a PROD K3s cluster from 3 server VMs and 3 worker VMs, with preflight (output, value and node readiness checks, plan, yes/no), the Infisical session of the operator, a 30-minute SSH certificate lease with renewal and cleanup, the join tokens and the admin kubeconfig in Infisical, kube-vip, MetalLB and the completion checks ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
-- Add `playbooks/add-worker.yml`: join one prepared worker VM with the K3s version of the masters ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
-- Add `playbooks/uninstall.yml`: remove K3s and the bootstrap files and settings from all nodes, remove the API virtual IP from the masters, and delete the cluster secrets in Infisical (the folder stays) ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
-- Pin the k3s-ansible fork (`k3s.orchestration`) to release 1.0.0 in `requirements.yml` ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
-- Add the PROD inventory and values: API virtual IP, MetalLB pool, DNS names of the nodes ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
-- Add `docs/RUNBOOK.md` and `docs/K3S-AUTOMATION-GUIDE.md` ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
-- Manage the Python environment and packages with `uv` (`pyproject.toml`, `uv.lock`) ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
-- Release this repository with the Jenkins `releaseConfigurablePipeline()` (`Jenkinsfile`) ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
-- Add the lint workflow: yamllint, ansible-lint and a syntax check on each pull request ([DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74))
+- [DEVSECOPS-74](https://raulstechtips.atlassian.net/browse/DEVSECOPS-74)
+  - Add `playbooks/bootstrap.yml`: create a PROD K3s cluster from 3 server VMs and 3 worker VMs, with preflight (output, value and node readiness checks, plan, yes/no), the Infisical session of the operator, a 30-minute SSH certificate lease with renewal and cleanup, the join tokens and the admin kubeconfig in Infisical, kube-vip, MetalLB and the completion checks.
+  - Add `playbooks/add-worker.yml`: join one prepared worker VM with the K3s version of the masters.
+  - Add `playbooks/uninstall.yml`: remove K3s and the bootstrap files and settings from all nodes, remove the API virtual IP from the masters, and delete the cluster secrets in Infisical (the folder stays).
+  - Pin the k3s-ansible fork (`k3s.orchestration`) to release 1.0.0 in `requirements.yml`.
+  - Add the PROD inventory and values: API virtual IP, MetalLB pool, DNS names of the nodes.
+  - Add `docs/RUNBOOK.md` and `docs/K3S-AUTOMATION-GUIDE.md`.
+  - Manage the Python environment and packages with `uv` (`pyproject.toml`, `uv.lock`).
+  - Release this repository with the Jenkins `releaseConfigurablePipeline()` (`Jenkinsfile`).
+  - Add the lint workflow: yamllint, ansible-lint and a syntax check on each pull request.
 
 [Unreleased]: https://github.com/raulstechtips/k3s-automation-service/compare/1.1.0...HEAD
 [1.1.0]: https://github.com/raulstechtips/k3s-automation-service/compare/1.0.0...1.1.0

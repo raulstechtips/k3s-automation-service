@@ -12,7 +12,8 @@ k3s_metallb_addresses: ["192.0.2.100-192.0.2.110"]
 k3s_upstream_dns: "192.0.2.53"
 
 # Versions for a new bootstrap. After bootstrap, the System Upgrade Controller
-# Plan in cluster-config sets the K3s version.
+# Plan in cluster-config sets the K3s version. Keep k3s_bootstrap_version equal
+# to the version of the cluster: update.yml stops when a node has another one.
 k3s_bootstrap_version: "v1.37.2+k3s1"
 k3s_kube_vip_version: "v1.3.2"
 k3s_metallb_version: "v0.16.2"

@@ -15,6 +15,7 @@ pinned to a release tag, and the operator runs the playbooks from there.
 | Join one prepared worker VM to the cluster | `playbooks/add-worker.yml` |
 | Remove K3s from all nodes and delete the cluster secrets in Infisical | `playbooks/uninstall.yml` |
 | Set kubectl login through Keycloak (OIDC) and create the ClusterRoleBindings of the Keycloak groups | `playbooks/oidc.yml` |
+| Apply changed K3s settings (`server_config_yaml`, `agent_config_yaml`) to a running cluster: plan, `yes`, apply | `playbooks/update.yml` |
 
 K3s upgrades are not done here: System Upgrade Controller does them from
 `cluster-config` through Argo CD.
@@ -38,11 +39,12 @@ inventories/
     group_vars/all/main.yml  API virtual IP, MetalLB pool, DNS, versions, Infisical
     group_vars/all/oidc.yml  Keycloak issuer, client ID, ClusterRoleBindings
 playbooks/
-  group_vars/all.yml         shared settings: connection, networking, taint, resolver path
+  group_vars/all.yml         shared settings: connection, networking, taint, resolver path, K3s settings of each node
   bootstrap.yml
   add-worker.yml
   uninstall.yml
   oidc.yml
+  update.yml
 roles/
   preflight/                 output checks, value checks, node readiness, plan and yes/no
   infisical_session/         Infisical login with the operator's CLI session
@@ -54,6 +56,7 @@ roles/
   admin_kubeconfig/          /root/.kube/config with the API virtual IP on each master
   cluster_checks/            read-only completion checks
   oidc/                      API server authentication configuration (Keycloak), one master at a time
+  config_update/             compare the K3s config file of each node with the settings, apply one node at a time
 docs/
 ```
 
