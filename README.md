@@ -14,7 +14,7 @@ pinned to a release tag, and the operator runs the playbooks from there.
 | Create a new cluster from 3 prepared server VMs and 3 worker VMs | `playbooks/bootstrap.yml` |
 | Join one prepared worker VM to the cluster | `playbooks/add-worker.yml` |
 | Remove K3s from all nodes and delete the cluster secrets in Infisical | `playbooks/uninstall.yml` |
-| Set kubectl login through Keycloak (OIDC) and create the ClusterRoleBindings of the Keycloak groups | `playbooks/oidc.yml` |
+| Set kubectl login through Keycloak (OIDC), and the ClusterRoles and ClusterRoleBindings of the Keycloak groups | `playbooks/oidc.yml` |
 | Apply changed K3s settings (`server_config_yaml`, `agent_config_yaml`) to a running cluster: plan, `yes`, apply | `playbooks/update.yml` |
 
 K3s upgrades are not done here: System Upgrade Controller does them from
@@ -55,7 +55,7 @@ roles/
   metallb/                   MetalLB (plain manifest), address pool, Layer 2 advertisement
   admin_kubeconfig/          /root/.kube/config with the API virtual IP on each master
   cluster_checks/            read-only completion checks
-  oidc/                      API server authentication configuration (Keycloak), one master at a time
+  oidc/                      API server authentication configuration (Keycloak), one master at a time; ClusterRoles and ClusterRoleBindings
   config_update/             compare the K3s config file of each node with the settings, apply one node at a time
 docs/
 ```

@@ -1,0 +1,31 @@
+---
+# Runs on each master after preflight. It only reads. It compares the 2 files on
+# the master with the templates. The main tasks run only on a master with a change.
+- name: Read the files on this master
+  become: true
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop:
+    - "{{ k3s_oidc_auth_config_path }}"
+    - "{{ k3s_oidc_config_dropin_path }}"
+  register: oidc_files
+  # A file that is not there has no content, so it is different.
+  failed_when: false
+
+- name: Compare the files with the templates
+  ansible.builtin.set_fact:
+    oidc_auth_config_differs: >-
+      {{ oidc_files.results[0].content | default('') | b64decode | trim
+      != lookup('ansible.builtin.template', 'authentication-config.yaml.j2') | trim }}
+    oidc_dropin_differs: >-
+      {{ oidc_files.results[1].content | default('') | b64decode | trim
+      != lookup('ansible.builtin.template', 'oidc-config.yaml.j2') | trim }}
+
+- name: Describe the differences of this master for the plan
+  ansible.builtin.set_fact:
+    oidc_master_differs: "{{ oidc_auth_config_differs or oidc_dropin_differs }}"
+    oidc_master_plan_line: >-
+      {{ inventory_hostname ~ ': '
+      ~ ((['WRITE ' ~ k3s_oidc_auth_config_path] if oidc_auth_config_differs else [])
+      + (['WRITE ' ~ k3s_oidc_config_dropin_path ~ ', then restart k3s'] if oidc_dropin_differs else [])
+      or ['no change']) | join('; ') }}

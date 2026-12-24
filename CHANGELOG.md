@@ -9,7 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- [AEP-7](https://raulstechtips.atlassian.net/browse/AEP-7)
+  - Add the ClusterRole `read` (`k3s_oidc_cluster_roles`): `get`, `list` and `watch` on the whole cluster without Secrets, `exec`, `attach`, `port-forward`, proxies and service account tokens. `playbooks/oidc.yml` creates it, keeps it equal to the settings, and takes its custom resource groups from the CRDs in the cluster.
+
 ### Changed
+
+- [AEP-7](https://raulstechtips.atlassian.net/browse/AEP-7)
+  - `playbooks/oidc.yml` compares the files on each master, the ClusterRoles and the ClusterRoleBindings with the settings, shows only the differences and applies only them. It skips a master without a difference, and asks nothing when there is no difference.
+  - `playbooks/oidc.yml` changes an existing ClusterRoleBinding when its role or group is different from the settings. Before, it only created a missing one.
 
 ### Fixed
 
