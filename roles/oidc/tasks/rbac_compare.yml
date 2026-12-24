@@ -18,24 +18,39 @@
     oidc_live_role_rules: "{{ dict(oidc_live_roles | map(attribute='metadata.name') | zip(oidc_live_roles | map(attribute='rules', default=[]))) }}"
     oidc_live_binding_roles: "{{ dict(oidc_live_bindings | map(attribute='metadata.name') | zip(oidc_live_bindings | map(attribute='roleRef.name'))) }}"
     oidc_live_binding_subjects: "{{ dict(oidc_live_bindings | map(attribute='metadata.name') | zip(oidc_live_bindings | map(attribute='subjects', default=[]))) }}"
+    oidc_custom_resource_rules: []
     oidc_role_changes: []
     oidc_binding_changes: []
+
+- name: Read the API groups of the CustomResourceDefinitions
+  become: true
+  ansible.builtin.command:
+    argv: [k3s, kubectl, get, customresourcedefinitions, -o, "jsonpath={.items[*].spec.group}"]
+  register: oidc_crd_groups
+  changed_when: false
+
+- name: Make one read rule for each custom resource group
+  ansible.builtin.set_fact:
+    oidc_custom_resource_rules: "{{ oidc_custom_resource_rules + [{'apiGroups': [item], 'resources': ['*'], 'verbs': ['get', 'list', 'watch']}] }}"
+  loop: "{{ oidc_crd_groups.stdout.split() | unique | sort }}"
 
 - name: Find the ClusterRoles to create or change
   vars:
     oidc_live_rules: "{{ oidc_live_role_rules[item.name] | default([], true) }}"
-    oidc_rules_add: "{{ item.rules | difference(oidc_live_rules) }}"
-    oidc_rules_remove: "{{ oidc_live_rules | difference(item.rules) }}"
+    oidc_wanted_rules: "{{ item.rules + (oidc_custom_resource_rules if item.read_custom_resources | default(false) else []) }}"
+    oidc_rules_add: "{{ oidc_wanted_rules | difference(oidc_live_rules) }}"
+    oidc_rules_remove: "{{ oidc_live_rules | difference(oidc_wanted_rules) }}"
     oidc_plan_line: >-
-      {{ ('CREATE ClusterRole ' ~ item.name ~ ' (' ~ (item.rules | length) ~ ' rules, verbs: '
-          ~ (item.rules | map(attribute='verbs') | flatten | unique | join(', ')) ~ ')')
+      {{ ('CREATE ClusterRole ' ~ item.name ~ ' (verbs: '
+          ~ (oidc_wanted_rules | map(attribute='verbs') | flatten | unique | join(', ')) ~ '; API groups: '
+          ~ (oidc_wanted_rules | map(attribute='apiGroups', default=[]) | flatten | map('regex_replace', '^$', 'core') | join(', ')) ~ ')')
       if item.name not in oidc_live_role_rules
       else 'CHANGE ClusterRole ' ~ item.name ~ ': '
           ~ ((oidc_rules_remove | map('to_json') | map('regex_replace', '^', 'REMOVE rule ') | list)
           + (oidc_rules_add | map('to_json') | map('regex_replace', '^', 'ADD rule ') | list)) | join('; ') }}
   when: item.name not in oidc_live_role_rules or oidc_rules_add | length + oidc_rules_remove | length > 0
   ansible.builtin.set_fact:
-    oidc_role_changes: "{{ oidc_role_changes + [{'name': item.name, 'rules': item.rules, 'plan': oidc_plan_line}] }}"
+    oidc_role_changes: "{{ oidc_role_changes + [{'name': item.name, 'rules': oidc_wanted_rules, 'plan': oidc_plan_line}] }}"
   loop: "{{ k3s_oidc_cluster_roles }}"
   loop_control:
     label: "{{ item.name }}"

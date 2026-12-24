@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - [AEP-7](https://raulstechtips.atlassian.net/browse/AEP-7)
-  - Add the ClusterRole `raulstechtips-developer-read` (`k3s_oidc_cluster_roles`): `get`, `list` and `watch` on the whole cluster without Secrets, `exec`, `attach`, `port-forward`, proxies and service account tokens. `playbooks/oidc.yml` creates it and keeps it equal to the settings.
+  - Add the ClusterRole `read` (`k3s_oidc_cluster_roles`): `get`, `list` and `watch` on the whole cluster without Secrets, `exec`, `attach`, `port-forward`, proxies and service account tokens. `playbooks/oidc.yml` creates it, keeps it equal to the settings, and takes its custom resource groups from the CRDs in the cluster.
 
 ### Changed
 

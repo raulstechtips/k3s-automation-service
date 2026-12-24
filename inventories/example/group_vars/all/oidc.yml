@@ -18,6 +18,6 @@ k3s_oidc_cluster_role_bindings:
   - name: oidc-k8s-viewers
     group: k8s-viewers
     cluster_role: view
-  - name: oidc-admin-ai-agent
-    group: admin-ai-agent
-    cluster_role: raulstechtips-developer-read
+  - name: oidc-raulstechtips-developer-read
+    group: raulstechtips-developer-read
+    cluster_role: read

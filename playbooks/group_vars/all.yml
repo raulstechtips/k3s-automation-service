@@ -29,16 +29,19 @@ k3s_oidc_prefix: "oidc:"
 # ClusterRoles that oidc.yml keeps equal to this list. An environment binds a
 # Keycloak group to one of them in k3s_oidc_cluster_role_bindings.
 #
-# raulstechtips-developer-read: see the whole cluster, change nothing, read no
-# Secret. RBAC has no deny rule, so the role must name what it allows:
+# read: see the whole cluster, change nothing, read no Secret. RBAC has no deny
+# rule, so the role must name what it allows:
 # - Never use "*" for the resources of the core group (""). It includes secrets,
 #   and also pods/exec, pods/attach, pods/portforward and nodes/proxy, where
 #   "get" can be enough to open a session in a container.
 # - Never use "*" for apiGroups. It includes the core group.
-# - A new custom resource group is not visible until it is in this list. First
-#   check that its resources hold no credential in their fields.
+# read_custom_resources: oidc.yml reads the CustomResourceDefinitions of the
+# cluster and adds get, list and watch for each of their API groups. A CRD
+# cannot be in the core group, so this never adds secrets. Run oidc.yml again
+# after a new CRD is installed.
 k3s_oidc_cluster_roles:
-  - name: raulstechtips-developer-read
+  - name: read
+    read_custom_resources: true
     rules:
       - apiGroups: [""]
         resources:
@@ -81,26 +84,6 @@ k3s_oidc_cluster_roles:
           - scheduling.k8s.io
           - storage.k8s.io
           - storagemigration.k8s.io
-        resources: ["*"]
-        verbs: [get, list, watch]
-      # Custom resource groups of the platform.
-      - apiGroups:
-          - acme.cert-manager.io
-          - actions.github.com
-          - argoproj.io
-          - cert-manager.io
-          - gateway.networking.k8s.io
-          - groupsnapshot.storage.k8s.io
-          - helm.cattle.io
-          - hub.traefik.io
-          - k3s.cattle.io
-          - longhorn.io
-          - metallb.io
-          - postgresql.cnpg.io
-          - secrets.infisical.com
-          - snapshot.storage.k8s.io
-          - traefik.io
-          - upgrade.cattle.io
         resources: ["*"]
         verbs: [get, list, watch]
 

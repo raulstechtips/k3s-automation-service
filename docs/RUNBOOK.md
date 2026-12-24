@@ -194,12 +194,16 @@ hand: `kubectl delete clusterrolebinding <name>`.
 `k3s_oidc_cluster_roles` in `playbooks/group_vars/all.yml` holds the
 ClusterRoles that this playbook keeps. They are the same for each environment.
 
-`raulstechtips-developer-read` is for a developer or an AI agent that must see
-the whole cluster. It allows `get`, `list` and `watch` on the workloads, nodes,
+`read` is for a developer or an AI agent that must see the whole cluster. It allows `get`, `list` and `watch` on the workloads, nodes,
 logs, metrics, RBAC objects and custom resources. It does not allow Secrets,
 `exec`, `attach`, `port-forward`, a proxy, a service account token or a change.
 A value that is written directly in a pod specification, a ConfigMap, a custom
 resource or a log is visible.
+
+The playbook takes the custom resource groups of `read` from the
+CustomResourceDefinitions in the cluster. After you install something with a new
+CRD group, run the playbook again. The plan shows each new group. Before you
+type `yes`, check that its resources hold no password in their fields.
 
 To give a Keycloak group this role, add the binding to
 `inventories/<env>/group_vars/all/oidc.yml` and run the playbook.
