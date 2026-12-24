@@ -152,8 +152,8 @@ cause and run the playbook again.
    `http://localhost:18000` (the kubelogin defaults).
 2. On the client's dedicated scope, add the mapper "Group Membership": token
    claim name `groups`, "Full group path" off, "Add to ID token" on.
-3. Create the groups of `k3s_oidc_cluster_role_bindings` (`k8s-admins`,
-   `k8s-viewers`) and add the users.
+3. Create the groups of `k3s_oidc_cluster_role_bindings` (for example
+   `k8s-admins`, `k8s-viewers`) and add the users.
 
 ### 7.2 Configure the cluster
 
@@ -169,19 +169,40 @@ cause and run the playbook again.
 3. Preflight connects to the masters. It changes nothing. It stops if K3s is
    not installed, or if a master cannot read
    `<issuer>/.well-known/openid-configuration` (DNS, firewall or realm name).
-4. Read the plan. It shows the issuer, the masters where K3s restarts, and the
-   ClusterRoleBindings that it creates. Type `yes` to continue.
-5. The playbook then, one master at a time, writes
+4. Read the plan. It compares the cluster with the settings and shows only the
+   differences: the files to write on each master, the masters where K3s
+   restarts, and each ClusterRole and ClusterRoleBinding to create or change.
+   When there is no difference, the run ends here without a question. Otherwise,
+   type `yes` to continue.
+5. The playbook then, one master at a time and only on a different master, writes
    `/etc/rancher/k3s/authentication-config.yaml` and
    `/etc/rancher/k3s/config.yaml.d/50-oidc.yaml`, restarts K3s if the drop-in
-   file is new, and waits until the API server and the node are ready. Then it
-   creates the missing ClusterRoleBindings. It does not change a binding that
-   exists.
+   file changed, and waits until the API server and the node are ready. Then it
+   creates or changes the different ClusterRoles and ClusterRoleBindings.
 6. Result: the last task prints "kubectl login through Keycloak is set in prod".
 
 To change the issuer later (for example when Keycloak moves to PROD), change
 `k3s_oidc_issuer_url` and run the playbook again. The API server reads the
 changed file without a restart.
+
+The playbook does not delete. When you remove a ClusterRole or a
+ClusterRoleBinding from the settings, or change its name, delete the old one by
+hand: `kubectl delete clusterrolebinding <name>`.
+
+#### ClusterRoles for the groups
+
+`k3s_oidc_cluster_roles` in `playbooks/group_vars/all.yml` holds the
+ClusterRoles that this playbook keeps. They are the same for each environment.
+
+`raulstechtips-developer-read` is for a developer or an AI agent that must see
+the whole cluster. It allows `get`, `list` and `watch` on the workloads, nodes,
+logs, metrics, RBAC objects and custom resources. It does not allow Secrets,
+`exec`, `attach`, `port-forward`, a proxy, a service account token or a change.
+A value that is written directly in a pod specification, a ConfigMap, a custom
+resource or a log is visible.
+
+To give a Keycloak group this role, add the binding to
+`inventories/<env>/group_vars/all/oidc.yml` and run the playbook.
 
 ### 7.3 Set up kubectl on your computer (one time)
 
@@ -212,7 +233,7 @@ kubelogin command.
 
 4. Run `kubectl --context <env>-k3s auth whoami`. The browser opens the
    Keycloak login. Result: the username is `oidc:<your Keycloak username>` and
-   the groups include `oidc:k8s-admins` or `oidc:k8s-viewers`.
+   the groups include your Keycloak group, for example `oidc:k8s-viewers`.
 
 ## 8. Use the admin kubeconfig
 

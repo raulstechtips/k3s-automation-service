@@ -1,7 +1,8 @@
 ---
 # kubectl login through Keycloak (OIDC) on a running cluster, and the
-# ClusterRoleBindings for the Keycloak groups. Run it on its own; bootstrap.yml
-# does not run it.
+# ClusterRoles and ClusterRoleBindings for the Keycloak groups. It compares the
+# cluster with the settings, shows the differences, asks, and applies only them.
+# Run it on its own; bootstrap.yml does not run it.
 #   ansible-playbook -i inventories/<env> playbooks/oidc.yml
 # See docs/RUNBOOK.md.
 
@@ -63,56 +64,50 @@
           check the tokens: check DNS, the firewall and the realm name.
         quiet: true
 
-    - name: Read whether the drop-in file is there
-      become: true
-      ansible.builtin.stat:
-        path: "{{ k3s_oidc_config_dropin_path }}"
-      register: oidc_dropin_stat
+    - name: Compare the files of this master
+      ansible.builtin.include_role:
+        name: oidc
+        tasks_from: compare.yml
 
-    - name: Read the ClusterRoleBindings
+    - name: Compare the ClusterRoles and ClusterRoleBindings
       when: inventory_hostname == groups['server'][0]
-      become: true
-      ansible.builtin.command:
-        argv: [k3s, kubectl, get, clusterrolebindings, -o, "jsonpath={.items[*].metadata.name}"]
-      register: oidc_existing_bindings
-      changed_when: false
+      ansible.builtin.include_role:
+        name: oidc
+        tasks_from: rbac_compare.yml
 
 - name: Plan and confirmation
   hosts: localhost
   connection: local
   gather_facts: false
   tasks:
-    - name: Find the bindings to create
+    - name: Collect the differences
       ansible.builtin.set_fact:
-        oidc_new_bindings: >-
-          {{ k3s_oidc_cluster_role_bindings
-          | rejectattr('name', 'in', hostvars[groups['server'][0]].oidc_existing_bindings.stdout.split())
-          | list }}
-        oidc_restart_masters: >-
-          {{ groups['server'] | map('extract', hostvars) | rejectattr('oidc_dropin_stat.stat.exists')
+        oidc_changed_masters: >-
+          {{ groups['server'] | map('extract', hostvars) | selectattr('oidc_master_differs')
           | map(attribute='inventory_hostname') | list }}
+        oidc_rbac_changes: >-
+          {{ (hostvars[groups['server'][0]].oidc_role_changes + hostvars[groups['server'][0]].oidc_binding_changes)
+          | map(attribute='plan') | list }}
 
     - name: Build the plan
       ansible.builtin.set_fact:
-        preflight_plan:
-          - "Operation: kubectl login through Keycloak in {{ k3s_environment }} (repository {{ lookup('ansible.builtin.pipe', 'git rev-parse --short HEAD') }})"
-          - "Issuer: {{ k3s_oidc_issuer_url }}; client ID: {{ k3s_oidc_client_id }}"
-          - >-
-            Users: claim {{ k3s_oidc_username_claim }}, groups: claim {{ k3s_oidc_groups_claim }},
-            both with the prefix "{{ k3s_oidc_prefix }}"
-          - "All masters: write {{ k3s_oidc_auth_config_path }} and {{ k3s_oidc_config_dropin_path }}"
-          - >-
-            Restart K3s, one master at a time:
-            {{ oidc_restart_masters | join(', ') or 'none (the drop-in file is there; the API server reads the changed file without a restart)' }}
-          - >-
-            ClusterRoleBindings to CREATE:
-            {{ oidc_new_bindings | map(attribute='name') | join(', ') or 'none' }}
-          - >-
-            ClusterRoleBindings that exist and stay as they are:
-            {{ k3s_oidc_cluster_role_bindings | rejectattr('name', 'in', oidc_new_bindings | map(attribute='name'))
-            | map(attribute='name') | join(', ') or 'none' }}
+        preflight_plan: >-
+          {{ ['Operation: kubectl login through Keycloak in ' ~ k3s_environment ~ ' (repository '
+              ~ lookup('ansible.builtin.pipe', 'git rev-parse --short HEAD') ~ ')',
+              'Issuer: ' ~ k3s_oidc_issuer_url ~ '; client ID: ' ~ k3s_oidc_client_id,
+              'Users: claim ' ~ k3s_oidc_username_claim ~ ', groups: claim ' ~ k3s_oidc_groups_claim
+              ~ ', both with the prefix "' ~ k3s_oidc_prefix ~ '"']
+          + (groups['server'] | map('extract', hostvars, 'oidc_master_plan_line') | list)
+          + (oidc_rbac_changes or ['ClusterRoles and ClusterRoleBindings: no change'])
+          + ([] if oidc_changed_masters or oidc_rbac_changes else ['No changes. The cluster has the settings.']) }}
+
+    - name: Show the plan
+      when: oidc_changed_masters | length + oidc_rbac_changes | length == 0
+      ansible.builtin.debug:
+        msg: "{{ preflight_plan }}"
 
     - name: Show the plan and ask
+      when: oidc_changed_masters | length + oidc_rbac_changes | length > 0
       ansible.builtin.include_role:
         name: preflight
         tasks_from: confirm.yml
@@ -130,10 +125,13 @@
   any_errors_fatal: true
   # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
   max_fail_percentage: 0
-  roles:
-    - role: oidc
+  tasks:
+    - name: Apply the files to this master
+      when: oidc_master_differs
+      ansible.builtin.include_role:
+        name: oidc
 
-- name: Create the ClusterRoleBindings
+- name: Apply the ClusterRoles and ClusterRoleBindings
   hosts: server[0]
   gather_facts: false
   become: true
@@ -141,20 +139,11 @@
   # Also stop when a node is unreachable (any_errors_fatal ignores unreachable hosts).
   max_fail_percentage: 0
   tasks:
-    - name: Create each missing ClusterRoleBinding
-      ansible.builtin.command:
-        argv:
-          - k3s
-          - kubectl
-          - create
-          - clusterrolebinding
-          - "{{ item.name }}"
-          - --clusterrole={{ item.cluster_role }}
-          - --group={{ k3s_oidc_prefix }}{{ item.group }}
-      loop: "{{ hostvars['localhost'].oidc_new_bindings }}"
-      loop_control:
-        label: "{{ item.name }}"
-      changed_when: true
+    - name: Apply the differences
+      when: oidc_role_changes | length + oidc_binding_changes | length > 0
+      ansible.builtin.include_role:
+        name: oidc
+        tasks_from: rbac_apply.yml
 
 - name: Report
   hosts: localhost
@@ -171,5 +160,6 @@
         msg:
           - "kubectl login through Keycloak is set in {{ k3s_environment }} (repository {{ lookup('ansible.builtin.pipe', 'git rev-parse --short HEAD') }})."
           - "Issuer: {{ k3s_oidc_issuer_url }}; client ID: {{ k3s_oidc_client_id }}"
-          - "Created: {{ oidc_new_bindings | map(attribute='name') | join(', ') or 'no ClusterRoleBinding' }}"
+          - "Changed masters: {{ oidc_changed_masters | join(', ') or 'none' }}"
+          - "ClusterRoles and ClusterRoleBindings: {{ oidc_rbac_changes | join('; ') or 'no change' }}"
           - "Next: the kubectl setup on your computer in docs/RUNBOOK.md."

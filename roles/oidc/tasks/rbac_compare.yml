@@ -1,0 +1,62 @@
+---
+# Runs on the first master after preflight. It only reads. It compares the
+# ClusterRoles and ClusterRoleBindings of the inventory with the cluster. The
+# order of rules and subjects has no meaning in RBAC, so it is not a difference.
+- name: Read the ClusterRoles and ClusterRoleBindings
+  become: true
+  ansible.builtin.command:
+    argv: [k3s, kubectl, get, "clusterroles,clusterrolebindings", -o, json]
+  register: oidc_rbac_output
+  changed_when: false
+
+- name: Index the live objects by name
+  vars:
+    oidc_live_items: "{{ (oidc_rbac_output.stdout | from_json)['items'] }}"
+    oidc_live_roles: "{{ oidc_live_items | selectattr('kind', 'equalto', 'ClusterRole') | list }}"
+    oidc_live_bindings: "{{ oidc_live_items | selectattr('kind', 'equalto', 'ClusterRoleBinding') | list }}"
+  ansible.builtin.set_fact:
+    oidc_live_role_rules: "{{ dict(oidc_live_roles | map(attribute='metadata.name') | zip(oidc_live_roles | map(attribute='rules', default=[]))) }}"
+    oidc_live_binding_roles: "{{ dict(oidc_live_bindings | map(attribute='metadata.name') | zip(oidc_live_bindings | map(attribute='roleRef.name'))) }}"
+    oidc_live_binding_subjects: "{{ dict(oidc_live_bindings | map(attribute='metadata.name') | zip(oidc_live_bindings | map(attribute='subjects', default=[]))) }}"
+    oidc_role_changes: []
+    oidc_binding_changes: []
+
+- name: Find the ClusterRoles to create or change
+  vars:
+    oidc_live_rules: "{{ oidc_live_role_rules[item.name] | default([], true) }}"
+    oidc_rules_add: "{{ item.rules | difference(oidc_live_rules) }}"
+    oidc_rules_remove: "{{ oidc_live_rules | difference(item.rules) }}"
+    oidc_plan_line: >-
+      {{ ('CREATE ClusterRole ' ~ item.name ~ ' (' ~ (item.rules | length) ~ ' rules, verbs: '
+          ~ (item.rules | map(attribute='verbs') | flatten | unique | join(', ')) ~ ')')
+      if item.name not in oidc_live_role_rules
+      else 'CHANGE ClusterRole ' ~ item.name ~ ': '
+          ~ ((oidc_rules_remove | map('to_json') | map('regex_replace', '^', 'REMOVE rule ') | list)
+          + (oidc_rules_add | map('to_json') | map('regex_replace', '^', 'ADD rule ') | list)) | join('; ') }}
+  when: item.name not in oidc_live_role_rules or oidc_rules_add | length + oidc_rules_remove | length > 0
+  ansible.builtin.set_fact:
+    oidc_role_changes: "{{ oidc_role_changes + [{'name': item.name, 'rules': item.rules, 'plan': oidc_plan_line}] }}"
+  loop: "{{ k3s_oidc_cluster_roles }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Find the ClusterRoleBindings to create or change
+  vars:
+    oidc_live_role: "{{ oidc_live_binding_roles[item.name] | default('') }}"
+    oidc_live_subjects: >-
+      {{ oidc_live_binding_subjects[item.name] | default([], true) | map(attribute='kind')
+      | zip(oidc_live_binding_subjects[item.name] | default([], true) | map(attribute='name')) | map('join', ' ') | list }}
+    oidc_wanted_subject: "Group {{ k3s_oidc_prefix }}{{ item.group }}"
+    oidc_wanted_line: "{{ oidc_wanted_subject }} -> ClusterRole {{ item.cluster_role }}"
+    oidc_plan_line: >-
+      {{ 'CREATE ClusterRoleBinding ' ~ item.name ~ ': ' ~ oidc_wanted_line
+      if item.name not in oidc_live_binding_roles
+      else 'CHANGE ClusterRoleBinding ' ~ item.name ~ ': from ' ~ (oidc_live_subjects | join(', ') or 'no subject')
+          ~ ' -> ClusterRole ' ~ oidc_live_role ~ ' to ' ~ oidc_wanted_line }}
+  when: oidc_live_role != item.cluster_role or oidc_live_subjects != [oidc_wanted_subject]
+  ansible.builtin.set_fact:
+    oidc_binding_changes: >-
+      {{ oidc_binding_changes + [{'name': item.name, 'cluster_role': item.cluster_role, 'group': item.group, 'plan': oidc_plan_line}] }}
+  loop: "{{ k3s_oidc_cluster_role_bindings }}"
+  loop_control:
+    label: "{{ item.name }}"

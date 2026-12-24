@@ -1,0 +1,43 @@
+---
+# Runs on the first master, with become. It writes only the ClusterRoles and
+# ClusterRoleBindings that rbac_compare.yml found different.
+- name: Create or change each different ClusterRole
+  ansible.builtin.command:
+    argv: [k3s, kubectl, apply, --server-side, --force-conflicts, --field-manager=k3s-automation-service, -f, "-"]
+    stdin: "{{ oidc_manifest | to_nice_yaml }}"
+  vars:
+    oidc_manifest:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRole
+      metadata:
+        name: "{{ item.name }}"
+      rules: "{{ item.rules }}"
+  loop: "{{ oidc_role_changes }}"
+  loop_control:
+    label: "{{ item.name }}"
+  changed_when: true
+
+# The role of a binding cannot be edited. "auth reconcile" deletes the binding
+# and creates it again when the role is different.
+- name: Create or change each different ClusterRoleBinding
+  ansible.builtin.command:
+    argv: [k3s, kubectl, auth, reconcile, --remove-extra-subjects, -f, "-"]
+    stdin: "{{ oidc_manifest | to_nice_yaml }}"
+  vars:
+    oidc_manifest:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRoleBinding
+      metadata:
+        name: "{{ item.name }}"
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: ClusterRole
+        name: "{{ item.cluster_role }}"
+      subjects:
+        - apiGroup: rbac.authorization.k8s.io
+          kind: Group
+          name: "{{ k3s_oidc_prefix }}{{ item.group }}"
+  loop: "{{ oidc_binding_changes }}"
+  loop_control:
+    label: "{{ item.name }}"
+  changed_when: true

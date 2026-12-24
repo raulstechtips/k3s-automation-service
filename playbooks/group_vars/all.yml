@@ -26,6 +26,83 @@ k3s_oidc_config_dropin_path: /etc/rancher/k3s/config.yaml.d/50-oidc.yaml
 k3s_oidc_username_claim: preferred_username
 k3s_oidc_groups_claim: groups
 k3s_oidc_prefix: "oidc:"
+# ClusterRoles that oidc.yml keeps equal to this list. An environment binds a
+# Keycloak group to one of them in k3s_oidc_cluster_role_bindings.
+#
+# raulstechtips-developer-read: see the whole cluster, change nothing, read no
+# Secret. RBAC has no deny rule, so the role must name what it allows:
+# - Never use "*" for the resources of the core group (""). It includes secrets,
+#   and also pods/exec, pods/attach, pods/portforward and nodes/proxy, where
+#   "get" can be enough to open a session in a container.
+# - Never use "*" for apiGroups. It includes the core group.
+# - A new custom resource group is not visible until it is in this list. First
+#   check that its resources hold no credential in their fields.
+k3s_oidc_cluster_roles:
+  - name: raulstechtips-developer-read
+    rules:
+      - apiGroups: [""]
+        resources:
+          - configmaps
+          - endpoints
+          - events
+          - limitranges
+          - namespaces
+          - nodes
+          - persistentvolumeclaims
+          - persistentvolumes
+          - pods
+          - pods/log
+          - pods/status
+          - podtemplates
+          - replicationcontrollers
+          - resourcequotas
+          - serviceaccounts
+          - services
+        verbs: [get, list, watch]
+      # Kubernetes API groups.
+      - apiGroups:
+          - admissionregistration.k8s.io
+          - apiextensions.k8s.io
+          - apiregistration.k8s.io
+          - apps
+          - autoscaling
+          - batch
+          - certificates.k8s.io
+          - coordination.k8s.io
+          - discovery.k8s.io
+          - events.k8s.io
+          - flowcontrol.apiserver.k8s.io
+          - metrics.k8s.io
+          - networking.k8s.io
+          - node.k8s.io
+          - policy
+          - rbac.authorization.k8s.io
+          - resource.k8s.io
+          - scheduling.k8s.io
+          - storage.k8s.io
+          - storagemigration.k8s.io
+        resources: ["*"]
+        verbs: [get, list, watch]
+      # Custom resource groups of the platform.
+      - apiGroups:
+          - acme.cert-manager.io
+          - actions.github.com
+          - argoproj.io
+          - cert-manager.io
+          - gateway.networking.k8s.io
+          - groupsnapshot.storage.k8s.io
+          - helm.cattle.io
+          - hub.traefik.io
+          - k3s.cattle.io
+          - longhorn.io
+          - metallb.io
+          - postgresql.cnpg.io
+          - secrets.infisical.com
+          - snapshot.storage.k8s.io
+          - traefik.io
+          - upgrade.cattle.io
+        resources: ["*"]
+        verbs: [get, list, watch]
 
 # Secret names in the environment's Infisical folder.
 k3s_secret_name_token: K3S_TOKEN
