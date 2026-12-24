@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [1.3.0] - 2026-12-24
+
+Add custom read only cluster role
+
+### Added
+
 - [AEP-7](https://raulstechtips.atlassian.net/browse/AEP-7)
   - Add the ClusterRole `read` (`k3s_oidc_cluster_roles`): `get`, `list` and `watch` on the whole cluster without Secrets, `exec`, `attach`, `port-forward`, proxies and service account tokens. `playbooks/oidc.yml` creates it, keeps it equal to the settings, and takes its custom resource groups from the CRDs in the cluster.
 
@@ -17,8 +27,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [AEP-7](https://raulstechtips.atlassian.net/browse/AEP-7)
   - `playbooks/oidc.yml` compares the files on each master, the ClusterRoles and the ClusterRoleBindings with the settings, shows only the differences and applies only them. It skips a master without a difference, and asks nothing when there is no difference.
   - `playbooks/oidc.yml` changes an existing ClusterRoleBinding when its role or group is different from the settings. Before, it only created a missing one.
-
-### Fixed
 
 ## [1.2.0] - 2026-12-16
 
@@ -67,7 +75,8 @@ Turn off the ExtendWebSocketsToKubelet feature gate which stops kubectl exec str
   - Release this repository with the Jenkins `releaseConfigurablePipeline()` (`Jenkinsfile`).
   - Add the lint workflow: yamllint, ansible-lint and a syntax check on each pull request.
 
-[Unreleased]: https://github.com/raulstechtips/k3s-automation-service/compare/1.2.0...HEAD
+[Unreleased]: https://github.com/raulstechtips/k3s-automation-service/compare/1.3.0...HEAD
+[1.3.0]: https://github.com/raulstechtips/k3s-automation-service/compare/1.2.0...1.3.0
 [1.2.0]: https://github.com/raulstechtips/k3s-automation-service/compare/1.1.0...1.2.0
 [1.1.0]: https://github.com/raulstechtips/k3s-automation-service/compare/1.0.0...1.1.0
 [1.0.0]: https://github.com/raulstechtips/k3s-automation-service/releases/tag/1.0.0
