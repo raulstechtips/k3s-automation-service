@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Dependency updates
+  - Upgrade `actions/checkout` from `v4` to `v7`.
+
 ### Fixed
 
 ## [1.3.0] - 2026-12-24
