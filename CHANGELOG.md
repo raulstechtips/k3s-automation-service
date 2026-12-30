@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Dependency updates
+  - Upgrade `ansible-core` from `>=2.18,<2.21` to `>=2.22,<2.23`.
+  - Upgrade the `python` image from `3.13` to `3.15`.
+
 ### Fixed
 
 ## [1.3.0] - 2026-12-24
